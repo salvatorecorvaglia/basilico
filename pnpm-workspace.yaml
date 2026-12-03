@@ -49,7 +49,10 @@ minimumReleaseAgeExclude:
   - '@tauri-apps/api@2.12.5'
   - '@testing-library/jest-dom@8.0.0'
   - monaco-editor@0.58.0
-  - '@tauri-apps/plugin-dialog@2.9.0'
+
+catalog:
+  '@tauri-apps/api': '~2.12.5'
 
 overrides:
+  '@tauri-apps/api': 'catalog:'
   dompurify: "^3.4.12"

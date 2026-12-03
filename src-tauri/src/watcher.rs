@@ -1,6 +1,6 @@
 use crate::state::AppState;
 use notify::RecursiveMode;
-use notify_debouncer_mini::new_debouncer;
+use notify_debouncer_mini::{new_debouncer, DebouncedEventBatch};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,9 +12,8 @@ use tauri::{AppHandle, Emitter, Manager};
 #[serde(rename_all = "camelCase")]
 pub struct RepoChangedPayload {
     pub repo_path: String,
-    /// True when HEAD or a ref moved — a commit, checkout, fetch, reset, … made
-    /// outside Basilico. Only then does the commit log need reloading; a plain
-    /// file save changes status alone.
+    /// True when HEAD or a ref moved, or when missed events may have hidden a
+    /// ref update. A plain file save changes status alone.
     pub refs_changed: bool,
 }
 
@@ -73,7 +72,7 @@ pub fn start_watching(app: AppHandle, repo_path: String, watcher_id: String) {
                 break;
             }
             match incoming {
-                Ok(Ok(events)) => {
+                Ok(Ok(DebouncedEventBatch::Events(events))) => {
                     let repo = git2::Repository::open(root).ok();
                     structural = events.iter().any(|e| {
                         e.path.is_dir()
@@ -97,6 +96,17 @@ pub fn start_watching(app: AppHandle, repo_path: String, watcher_id: String) {
                             },
                         );
                     }
+                }
+                Ok(Ok(_)) => {
+                    // A rescan or unknown batch may hide directory changes and ref updates.
+                    structural = true;
+                    let _ = app.emit(
+                        "repo:changed",
+                        RepoChangedPayload {
+                            repo_path: repo_path.clone(),
+                            refs_changed: true,
+                        },
+                    );
                 }
                 Ok(Err(e)) => {
                     log::warn!("Watcher error: {:?}", e);
