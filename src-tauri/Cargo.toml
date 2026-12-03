@@ -1,6 +1,6 @@
 [package]
 name = "basilico"
-version = "1.3.1"
+version = "1.3.2"
 description = "Fast, modern and beautiful Git GUI client"
 authors = ["Salvatore Corvaglia"]
 edition = "2021"
@@ -11,7 +11,7 @@ name = "basilico_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.7.5", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [features]
 # Exposes `test_utils` (and Tauri's mock runtime) to the integration tests in
@@ -22,9 +22,9 @@ test-utils = ["tauri/test"]
 desktop-tests = ["dep:tauri-plugin-wdio-webdriver"]
 
 [dependencies]
-tauri = { version = "2.12.7", features = [] }
+tauri = { version = "2.13.0", features = [] }
 tauri-plugin-opener = "2.7.3"
-tauri-plugin-dialog = "2.8.3"
+tauri-plugin-dialog = "2.9.0"
 # `createUpdaterArtifacts = true` uses native v2 installers; legacy ZIP support
 # is unnecessary and pulls in zip 4, affected by RUSTSEC-2026-0367/0368/0369.
 tauri-plugin-updater = { version = "2.14.0", default-features = false, features = ["rustls-tls", "system-proxy"] }
@@ -43,7 +43,7 @@ uuid = { version = "1.29.3", features = ["v4"] }
 dirs = "7.0.0"
 sha1 = "0.11.0"
 hmac = "0.13.0"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 base64 = "0.23.1"
 keyring = "4.2"
 

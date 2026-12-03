@@ -60,7 +60,7 @@ export function StatusBar() {
       .then(setVersion)
       .catch((err) => {
         console.error("Failed to get app version:", err);
-        setVersion("1.3.1"); // Fallback
+        setVersion("1.3.2"); // Fallback
       });
   }, []);
 
@@ -200,7 +200,7 @@ export function StatusBar() {
               width={16}
               height={16}
             />
-            Basilico v{version || "1.3.1"}
+            Basilico v{version || "1.3.2"}
           </span>
         </div>
       </div>

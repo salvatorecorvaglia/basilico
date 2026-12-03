@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-03
+
+### Changed
+
+- Update pnpm to `12.23.0`, Monaco Editor to `0.58.0`, React Virtual to `3.14.31`, Lucide to `1.85.0`, and React Resizable Panels to `4.27.0`.
+- Update Tauri to `2.13.0` and its dialog plugin to `2.9.0`. Refresh frontend tooling and the Rust file-watching and hashing dependencies.
+
 ## [1.3.1] - 2026-11-22
 
 ### Added
