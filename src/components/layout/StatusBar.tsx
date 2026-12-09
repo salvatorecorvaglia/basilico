@@ -15,12 +15,9 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import {
-  type CiStatusResult,
-  fetchGitHubCiStatus,
-} from "../../lib/forge-links";
+import { type CiStatusResult, parseRemoteUrl } from "../../lib/forge-links";
 import { describeRepoState } from "../../lib/repo-state";
-import { getGithubPat } from "../../lib/tauri-commands";
+import { getGithubCiStatus } from "../../lib/tauri-commands";
 import { openExternalUrl } from "../../lib/utils";
 import { useRepoStore } from "../../store/repo-store";
 import { selectDefaultRemoteUrl } from "../../store/slices/git-data-slice";
@@ -60,7 +57,6 @@ export function StatusBar() {
       .then(setVersion)
       .catch((err) => {
         console.error("Failed to get app version:", err);
-        setVersion("1.3.2"); // Fallback
       });
   }, []);
 
@@ -77,25 +73,22 @@ export function StatusBar() {
     // after a newer request already started — without this, switching
     // branches quickly could display a stale CI badge for the wrong branch.
     let cancelled = false;
-    // The token is kept in the system keychain and fetched only for this
-    // opt-in request; without one the check runs unauthenticated.
-    const token = settings.hasGithubPat
-      ? getGithubPat({ silent: true }).catch(() => null)
-      : Promise.resolve(null);
-    token
-      .then((pat) => fetchGitHubCiStatus(remoteUrl, branch, pat))
+    const forge = parseRemoteUrl(remoteUrl);
+    setCiStatus({ status: "unknown" });
+    if (
+      forge?.provider !== "github" ||
+      forge.host.toLowerCase() !== "github.com"
+    )
+      return;
+    getGithubCiStatus(forge.owner, forge.repo, branch, { silent: true })
       .then((result) => {
         if (!cancelled) setCiStatus(result);
-      });
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [
-    defaultRemoteUrl,
-    status?.branch,
-    settings?.checkGithubCiStatus,
-    settings?.hasGithubPat,
-  ]);
+  }, [defaultRemoteUrl, status?.branch, settings?.checkGithubCiStatus]);
 
   const totalChanges =
     (status?.staged.length || 0) +

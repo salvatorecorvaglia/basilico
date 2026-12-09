@@ -52,6 +52,7 @@ describe("RebaseEditor", () => {
       rebaseStatus: { status: "planning", currentOid: null, message: null },
       rebaseTodoItems: PLAN,
       rebaseUpstream: "main",
+      rebaseRevision: { headOid: "a".repeat(40), upstreamOid: "b".repeat(40) },
     });
 
     render(<RebaseEditor />);
@@ -71,9 +72,10 @@ describe("RebaseEditor", () => {
       rebaseStatus: { status: "planning", currentOid: null, message: null },
       rebaseTodoItems: PLAN,
       rebaseUpstream: "main",
+      rebaseRevision: { headOid: "a".repeat(40), upstreamOid: "b".repeat(40) },
     });
     invokeMock.mockImplementation((cmd: string) => {
-      if (cmd === "rebase_start") {
+      if (cmd === "start_rebase_preview") {
         return Promise.resolve({
           status: "finished",
           currentOid: null,
@@ -98,16 +100,16 @@ describe("RebaseEditor", () => {
     expect(confirm?.message).toMatch(/rewrites 2 commit/i);
 
     // Nothing has been applied to the repository yet.
-    expect(invokeMock.mock.calls.some((c) => c[0] === "rebase_start")).toBe(
-      false,
-    );
+    expect(
+      invokeMock.mock.calls.some((c) => c[0] === "start_rebase_preview"),
+    ).toBe(false);
 
     await confirm?.onConfirm();
 
     await waitFor(() => {
-      expect(invokeMock.mock.calls.some((c) => c[0] === "rebase_start")).toBe(
-        true,
-      );
+      expect(
+        invokeMock.mock.calls.some((c) => c[0] === "start_rebase_preview"),
+      ).toBe(true);
     });
   });
 });

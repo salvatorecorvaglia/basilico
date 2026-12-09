@@ -193,6 +193,11 @@ export interface StashInfo {
 
 // ── Phase 4: Rebase, Bisect, Search Types ──
 
+export interface RebaseRevision {
+  headOid: string;
+  upstreamOid: string;
+}
+
 export interface RebaseTodoItem {
   action: "pick" | "reword" | "edit" | "squash" | "fixup" | "drop";
   oid: string;
@@ -290,6 +295,7 @@ export interface DanglingCommitInfo {
 }
 
 export interface ReflogEntry {
+  expectedHeadOid: string | null;
   index: number;
   oldOid: string;
   newOid: string;
@@ -308,6 +314,8 @@ export interface TreeEntryInfo {
 }
 
 export interface ConflictStages {
+  workingContent: string;
+  revision: string;
   markerSize?: number;
   base: string | null;
   ours: string | null;

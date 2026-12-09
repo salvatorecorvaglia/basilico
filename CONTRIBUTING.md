@@ -85,9 +85,8 @@ We use **Biome** to format and lint our TypeScript, React, and CSS code. Ensure 
 
 Always verify that your changes do not break existing functionality:
 
-See [Verification and regression coverage](docs/testing.md) for coverage gates,
-real Tauri command workflows, the Linux webview smoke test, and manual native
-acceptance checks.
+See the [CI workflow](.github/workflows/ci.yml) for coverage gates and the
+[native smoke test](tests/desktop/smoke.mjs) for desktop acceptance checks.
 
 - **Run Frontend Tests**:
   ```bash

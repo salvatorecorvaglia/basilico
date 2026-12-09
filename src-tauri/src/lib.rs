@@ -107,8 +107,8 @@ pub fn run() {
             commands::remote::cancel_network_operation,
             commands::remote::answer_git_prompt,
             // Rebase commands
-            commands::rebase::rebase_init,
-            commands::rebase::rebase_start,
+            commands::rebase::preview_rebase,
+            commands::rebase::start_rebase_preview,
             commands::rebase::rebase_step,
             // Bisect commands
             commands::bisect::bisect_start,
@@ -139,12 +139,12 @@ pub fn run() {
             // Settings commands
             commands::settings::get_settings,
             commands::settings::save_settings,
-            commands::settings::get_github_pat,
+            commands::settings::github_ci_status,
             commands::settings::generate_ssh_key,
             commands::settings::list_ssh_keys,
             // Conflict resolver commands
             commands::conflict_resolver::get_conflict_stages,
-            commands::conflict_resolver::save_merged_resolution,
+            commands::conflict_resolver::save_merge_preview,
             commands::conflict_resolver::resolve_conflict_side,
             commands::conflict_resolver::launch_external_merge_tool,
             // GPG commands

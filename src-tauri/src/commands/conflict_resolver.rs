@@ -15,7 +15,10 @@ pub struct ConflictStages {
 
 /// Helper to normalize paths to POSIX slash format for Git index comparison
 pub fn normalize_git_path(path: &str) -> String {
-    path.replace('\\', "/")
+    #[cfg(windows)]
+    return path.replace('\\', "/");
+    #[cfg(not(windows))]
+    return path.to_owned();
 }
 
 /// Extracts conflict stages (base, ours, theirs) for a given file path from a repository.
@@ -34,23 +37,12 @@ pub fn extract_conflict_stages(
     for conflict_res in conflicts {
         let conflict = conflict_res?;
 
-        let path_matched = match &conflict.our {
-            Some(entry) => {
-                normalize_git_path(&String::from_utf8_lossy(&entry.path)) == normalized_target
-            }
-            None => match &conflict.their {
-                Some(entry) => {
-                    normalize_git_path(&String::from_utf8_lossy(&entry.path)) == normalized_target
-                }
-                None => match &conflict.ancestor {
-                    Some(entry) => {
-                        normalize_git_path(&String::from_utf8_lossy(&entry.path))
-                            == normalized_target
-                    }
-                    None => false,
-                },
-            },
-        };
+        let path_matched = conflict
+            .our
+            .as_ref()
+            .or(conflict.their.as_ref())
+            .or(conflict.ancestor.as_ref())
+            .is_some_and(|entry| entry.path == normalized_target.as_bytes());
 
         if path_matched {
             let read = |entry: Option<git2::IndexEntry>| -> Result<Option<String>, AppError> {
@@ -93,24 +85,85 @@ pub fn extract_conflict_stages(
     })
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreview {
+    #[serde(flatten)]
+    pub stages: ConflictStages,
+    working_content: String,
+    pub revision: String,
+}
+
+fn merge_revision(stages: &ConflictStages, current: &[u8]) -> Result<String, AppError> {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(serde_json::to_vec(stages)?);
+    hash.update(current);
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::STANDARD.encode(hash.finalize()))
+}
+
 #[tauri::command]
 pub async fn get_conflict_stages(
     repo_path: String,
     file_path: String,
-) -> Result<ConflictStages, AppError> {
+) -> Result<MergePreview, AppError> {
     crate::state::ensure_open_repo(&repo_path)?;
     tokio::task::spawn_blocking(move || {
         let repo = Repository::open(&repo_path)?;
-        extract_conflict_stages(&repo, &file_path)
+        read_merge_preview(&repo, &file_path)
     })
     .await?
 }
 
+fn read_merge_preview(repo: &Repository, file_path: &str) -> Result<MergePreview, AppError> {
+    let stages = extract_conflict_stages(repo, file_path)?;
+    let root = repo
+        .workdir()
+        .ok_or_else(|| AppError::invalid_state("Repository has no working directory"))?;
+    let path = crate::git::utils::validate_path_no_symlink(root, Path::new(file_path))?;
+    let bytes = crate::git::content_limits::read_file(&path)?.ok_or_else(|| {
+        AppError::invalid_state("The working file is too large for the merge editor.")
+    })?;
+    if bytes.contains(&0) {
+        return Err(AppError::invalid_state(
+            "The working file cannot be edited as text.",
+        ));
+    }
+    let revision = merge_revision(&stages, &bytes)?;
+    let working_content = String::from_utf8(bytes)
+        .map_err(|_| AppError::invalid_state("The working file cannot be edited as text."))?;
+    Ok(MergePreview {
+        stages,
+        working_content,
+        revision,
+    })
+}
+
 #[tauri::command]
+pub async fn save_merge_preview(
+    repo_path: String,
+    file_path: String,
+    merged_content: String,
+    revision: String,
+) -> Result<(), AppError> {
+    save_resolution(repo_path, file_path, merged_content, Some(revision)).await
+}
+
+#[cfg(feature = "test-utils")]
 pub async fn save_merged_resolution(
     repo_path: String,
     file_path: String,
     merged_content: String,
+) -> Result<(), AppError> {
+    save_resolution(repo_path, file_path, merged_content, None).await
+}
+
+async fn save_resolution(
+    repo_path: String,
+    file_path: String,
+    merged_content: String,
+    revision: Option<String>,
 ) -> Result<(), AppError> {
     crate::state::ensure_open_repo(&repo_path)?;
     tokio::task::spawn_blocking(move || {
@@ -138,7 +191,7 @@ pub async fn save_merged_resolution(
                 "This file is no longer conflicted. Refresh before saving.",
             ));
         }
-        extract_conflict_stages(&repo, &file_path)?;
+        let stages = extract_conflict_stages(&repo, &file_path)?;
         if merged_content.len() > crate::commands::diff::MAX_EDITOR_BYTES
             || merged_content.contains('\0')
         {
@@ -161,11 +214,25 @@ pub async fn save_merged_resolution(
                 "The working file cannot be edited as text.",
             ));
         }
+        if let Some(expected) = revision {
+            if merge_revision(&stages, &current)? != expected {
+                return Err(AppError::invalid_state(
+                    "The conflict changed. Reload it before saving.",
+                ));
+            }
+        }
         fs::write(&validated_full_path, merged_content)?;
 
-        let mut index = repo.index()?;
-        index.add_path(Path::new(&file_path))?;
-        index.write()?;
+        let stage = || -> Result<(), git2::Error> {
+            let mut index = repo.index()?;
+            index.add_path(Path::new(&file_path))?;
+            index.write()
+        };
+        stage().map_err(|error| {
+            AppError::git(format!(
+                "Resolution saved to disk, but staging failed: {error}"
+            ))
+        })?;
 
         Ok(())
     })
@@ -184,8 +251,8 @@ fn conflict_sides(repo: &Repository, file_path: &str) -> Result<Option<(bool, bo
             .as_ref()
             .or(conflict.their.as_ref())
             .or(conflict.ancestor.as_ref())
-            .map(|entry| normalize_git_path(&String::from_utf8_lossy(&entry.path)));
-        if path.as_deref() == Some(target.as_str()) {
+            .map(|entry| entry.path.as_slice());
+        if path == Some(target.as_bytes()) {
             return Ok(Some((conflict.our.is_some(), conflict.their.is_some())));
         }
     }
@@ -243,12 +310,31 @@ pub async fn resolve_conflict_side(
 
         // `--` keeps a path beginning with '-' from being read as an option.
         if side_exists {
-            crate::commands::run_git_cmd(&["checkout", side_flag, "--", &file_path], &repo_path)?;
-            crate::commands::run_git_cmd(&["add", "--", &file_path], &repo_path)?;
+            crate::commands::run_git_cmd(
+                &[
+                    "--literal-pathspecs",
+                    "checkout",
+                    side_flag,
+                    "--",
+                    &file_path,
+                ],
+                &repo_path,
+            )?;
+            crate::commands::run_git_cmd(
+                &["--literal-pathspecs", "add", "--", &file_path],
+                &repo_path,
+            )?;
         } else {
             // `--ignore-unmatch`: the file may already be gone from disk.
             crate::commands::run_git_cmd(
-                &["rm", "--quiet", "--ignore-unmatch", "--", &file_path],
+                &[
+                    "--literal-pathspecs",
+                    "rm",
+                    "--quiet",
+                    "--ignore-unmatch",
+                    "--",
+                    &file_path,
+                ],
                 &repo_path,
             )?;
         }
@@ -272,13 +358,17 @@ pub async fn launch_external_merge_tool<R: tauri::Runtime>(
     // so that branch uses the value stored in settings rather than trusting
     // the IPC parameter itself — see `get_merge_tool`.
     let stored_merge_tool = crate::commands::settings::get_merge_tool(&app);
-    tokio::task::spawn_blocking(move || {
+    let target_repo = repo_path.clone();
+    let target_file = file_path.clone();
+    let (merged_text, revision) = tokio::task::spawn_blocking(move || {
         let mutation = crate::state::repository_mutation_lock(&repo_path);
-        let _mutation_guard = mutation.lock();
+        let mutation_guard = mutation.lock();
         crate::state::ensure_open_repo(&repo_path)?;
 
         let repo = Repository::open(&repo_path)?;
-        let stages = extract_conflict_stages(&repo, &file_path)?;
+        let preview = read_merge_preview(&repo, &file_path)?;
+        drop(mutation_guard);
+        let stages = preview.stages;
 
         let base_content = stages.base.unwrap_or_default();
         let ours_content = stages.ours.unwrap_or_default();
@@ -320,12 +410,9 @@ pub async fn launch_external_merge_tool<R: tauri::Runtime>(
         std::fs::write(&ours_path, &ours_content)?;
         std::fs::write(&theirs_path, &theirs_content)?;
 
-        let workdir = repo
-            .workdir()
-            .ok_or_else(|| AppError::invalid_state("Repository has no working directory"))?;
-        // Handed to an external merge tool that will write to it.
-        let merged_path =
-            crate::git::utils::validate_path_no_symlink(workdir, std::path::Path::new(&file_path))?;
+        let merged_name = format!("merged.{}", file_ext);
+        let merged_path = temp_dir.join(&merged_name);
+        std::fs::write(&merged_path, preview.working_content)?;
 
         let tool_lower = tool_name.to_lowercase();
         let (program, args) = if tool_lower == "meld" {
@@ -427,51 +514,24 @@ pub async fn launch_external_merge_tool<R: tauri::Runtime>(
         let mut cmd = crate::commands::new_command(&program);
         cmd.args(args);
 
-        let status = cmd.status().map_err(|e| {
-            AppError::command(format!("Failed to start merge tool '{}': {}", program, e))
-        })?;
-
-        // This session's scratch files are no longer needed once the tool exits.
-        // Only our own directory is removed: a blanket sweep of every
-        // `basilico_merge_*` directory would delete the working files of another
-        // merge tool the user still has open.
-        let _ = std::fs::remove_dir_all(&temp_dir);
-
-        if !status.success() {
+        let output =
+            crate::commands::command_output(cmd, std::time::Duration::from_secs(1800), None)?;
+        if !output.status.success() {
             return Err(AppError::command(format!(
                 "Merge tool exited with non-zero status: {:?}",
-                status.code()
+                output.status.code()
             )));
         }
-
-        // Staging a file that still contains conflict markers would commit them.
-        // Check before clearing the conflict from the index.
-        //
-        // A read failure is not "no markers". `unwrap_or_default` turned an
-        // unreadable or non-UTF-8 merge result into an empty string, which sails
-        // through the check below and stages whatever the merge tool actually
-        // left on disk.
-        let merged_text = std::fs::read_to_string(&merged_path).map_err(|e| {
-            AppError::io(format!(
-                "Could not read '{}' back after the merge tool exited, so it \
-                 cannot be checked for leftover conflict markers: {}",
-                file_path, e
-            ))
-        })?;
-        if has_conflict_markers_with_size(&merged_text, conflict_marker_size(&repo, &file_path)) {
-            return Err(AppError::conflict(format!(
-                "'{}' still contains conflict markers (<<<<<<<, =======, >>>>>>>). \
-                 Resolve them before staging the file.",
-                file_path
-            )));
-        }
-
-        let mut index = repo.index()?;
-        index.add_path(std::path::Path::new(&file_path))?;
-        index.write()?;
-        Ok(())
+        let merged_path =
+            crate::git::utils::validate_path_no_symlink(&temp_dir, Path::new(&merged_name))?;
+        let bytes = crate::git::content_limits::read_file(&merged_path)?
+            .ok_or_else(|| AppError::invalid_state("The merge result exceeds the editor limit."))?;
+        let merged_text = String::from_utf8(bytes)
+            .map_err(|_| AppError::invalid_state("The merge result cannot be read as text."))?;
+        Ok::<_, AppError>((merged_text, preview.revision))
     })
-    .await?
+    .await??;
+    save_merge_preview(target_repo, target_file, merged_text, revision).await
 }
 
 /// Removes a scratch directory when dropped.

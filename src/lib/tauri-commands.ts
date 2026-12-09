@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useUIStore } from "../store/ui-store";
 import { friendlyErrorMessage } from "./error-messages";
+import type { CiStatusResult } from "./forge-links";
 import { GitCommandError } from "./git-error";
 import type {
   AppError,
@@ -18,6 +19,7 @@ import type {
   FileHistoryEntry,
   GraphCommit,
   GrepMatch,
+  RebaseRevision,
   RebaseStatus,
   RebaseTodoItem,
   ReflogEntry,
@@ -144,10 +146,19 @@ export const getLog = (
   pathFilter?: string,
   options?: InvokeOptions,
   skip?: number,
+  expectedFingerprint?: string,
 ) =>
   invokeCommand<GraphCommit[]>(
     "get_log",
-    { path, maxCommits, firstParent, hideRemotes, pathFilter, skip },
+    {
+      path,
+      maxCommits,
+      firstParent,
+      hideRemotes,
+      pathFilter,
+      skip,
+      expectedFingerprint,
+    },
     options,
   );
 
@@ -590,8 +601,8 @@ export const rebaseInit = (
   upstream: string,
   options?: InvokeOptions,
 ) =>
-  invokeCommand<RebaseTodoItem[]>(
-    "rebase_init",
+  invokeCommand<{ items: RebaseTodoItem[]; revision: RebaseRevision }>(
+    "preview_rebase",
     { repoPath, upstream },
     options,
   );
@@ -601,11 +612,12 @@ export const rebaseStart = (
   repoPath: string,
   upstream: string,
   items: RebaseTodoItem[],
+  revision: RebaseRevision,
   options?: InvokeOptions,
 ) =>
   invokeCommand<RebaseStatus>(
-    "rebase_start",
-    { repoPath, upstream, items },
+    "start_rebase_preview",
+    { repoPath, upstream, items, revision },
     options,
   );
 
@@ -733,8 +745,17 @@ export const saveSettings = (settings: UserSettings, options?: InvokeOptions) =>
   invokeCommand<void>("save_settings", { settings }, options);
 
 // The stored GitHub token, fetched only when a feature needs to send it.
-export const getGithubPat = (options?: InvokeOptions) =>
-  invokeCommand<string | null>("get_github_pat", undefined, options);
+export const getGithubCiStatus = (
+  owner: string,
+  repo: string,
+  branch: string,
+  options?: InvokeOptions,
+) =>
+  invokeCommand<CiStatusResult>(
+    "github_ci_status",
+    { owner, repo, branch },
+    options,
+  );
 
 // An empty or missing passphrase generates an unencrypted key.
 export const generateSshKey = (
@@ -844,11 +865,12 @@ export const saveMergedResolution = (
   repoPath: string,
   filePath: string,
   mergedContent: string,
+  revision: string,
   options?: InvokeOptions,
 ) =>
   invokeCommand<void>(
-    "save_merged_resolution",
-    { repoPath, filePath, mergedContent },
+    "save_merge_preview",
+    { repoPath, filePath, mergedContent, revision },
     options,
   );
 
@@ -945,9 +967,14 @@ export const restoreReflogEntry = (
   repoPath: string,
   oid: string,
   mode: string,
+  expectedHeadOid: string,
   options?: InvokeOptions,
 ) =>
-  invokeCommand<void>("restore_reflog_entry", { repoPath, oid, mode }, options);
+  invokeCommand<void>(
+    "restore_reflog_entry",
+    { repoPath, oid, mode, expectedHeadOid },
+    options,
+  );
 
 // ── Patch Commands ──
 

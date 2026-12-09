@@ -11,7 +11,7 @@ name = "basilico_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "~2.7.6", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [features]
 # Exposes `test_utils` (and Tauri's mock runtime) to the integration tests in
@@ -23,15 +23,17 @@ desktop-tests = ["dep:tauri-plugin-wdio-webdriver"]
 
 [dependencies]
 # Keep the GTK 0.18 stack required by the native WebDriver plugin.
-tauri = { version = "~2.12.7", features = [] }
+tauri = { version = "2.13.0", features = [] }
 tauri-plugin-opener = "2.7.3"
-tauri-plugin-dialog = "~2.8.4"
+tauri-plugin-dialog = "2.9.0"
 # `createUpdaterArtifacts = true` uses native v2 installers; legacy ZIP support
 # is unnecessary and pulls in zip 4, affected by RUSTSEC-2026-0367/0368/0369.
 tauri-plugin-updater = { version = "2.14.0", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-process = "2.4.0"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "query"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring"] }
 git2 = { version = "0.21.0", features = ["ssh", "https", "vendored-openssl"] }
 notify = "9.0.0"
 notify-debouncer-mini = "0.8.0"
@@ -39,7 +41,7 @@ notify-debouncer-mini = "0.8.0"
 tokio = { version = "1.54.1", features = ["rt", "macros"] }
 parking_lot = "0.13.0"
 log = "0.4"
-env_logger = "0.11.12"
+env_logger = "0.11.13"
 uuid = { version = "1.29.3", features = ["v4"] }
 dirs = "7.0.0"
 sha1 = "0.11.0"

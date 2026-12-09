@@ -1,6 +1,7 @@
 import type { StateCreator } from "zustand";
 import type {
   BisectState,
+  RebaseRevision,
   RebaseStatus,
   RebaseTodoItem,
 } from "../../lib/git-types";
@@ -13,6 +14,7 @@ export interface RebaseBisectSlice {
   rebaseStatus: RebaseStatus | null;
   /** Upstream the pending plan was built against; needed to start the rebase. */
   rebaseUpstream: string | null;
+  rebaseRevision: RebaseRevision | null;
   bisectState: BisectState | null;
 
   initRebase: (upstream: string) => Promise<void>;
@@ -37,6 +39,7 @@ export const createRebaseBisectSlice: StateCreator<
   rebaseTodoItems: [],
   rebaseStatus: null,
   rebaseUpstream: null,
+  rebaseRevision: null,
   bisectState: null,
 
   initRebase: async (upstream: string) => {
@@ -47,7 +50,7 @@ export const createRebaseBisectSlice: StateCreator<
       "collaboration",
       "Failed to initialize rebase",
       async (activeTabId, context) => {
-        const items = await commands.rebaseInit(activeTabId, upstream, {
+        const preview = await commands.rebaseInit(activeTabId, upstream, {
           errorPrefix: "Failed to initialize rebase",
         });
         if (!context.isCurrent() || !request.isCurrent()) return;
@@ -55,7 +58,8 @@ export const createRebaseBisectSlice: StateCreator<
         // The repository is untouched at this point: the plan is only staged
         // in the UI, so closing the editor cannot strand a half-started rebase.
         set({
-          rebaseTodoItems: items,
+          rebaseTodoItems: preview.items,
+          rebaseRevision: preview.revision,
           rebaseUpstream: upstream,
           rebaseStatus: {
             status: "planning",
@@ -77,9 +81,10 @@ export const createRebaseBisectSlice: StateCreator<
 
   startRebase: async () => {
     const request = beginRequest(get, "rebaseStatus");
-    const { activeTabId, rebaseTodoItems, rebaseUpstream } = get();
+    const { activeTabId, rebaseTodoItems, rebaseUpstream, rebaseRevision } =
+      get();
     if (!activeTabId) throw new Error("No active repository tab");
-    if (!rebaseUpstream) {
+    if (!rebaseUpstream || !rebaseRevision) {
       throw new Error("No rebase plan has been prepared");
     }
 
@@ -93,6 +98,7 @@ export const createRebaseBisectSlice: StateCreator<
           activeTabId,
           rebaseUpstream,
           rebaseTodoItems,
+          rebaseRevision,
           { errorPrefix: "Failed to start rebase" },
         );
         if (!context.isCurrent() || !request.isCurrent()) return status;
@@ -127,7 +133,11 @@ export const createRebaseBisectSlice: StateCreator<
 
         set({ rebaseStatus: status });
         if (status.status === "finished" || status.status === "none") {
-          set({ rebaseTodoItems: [], rebaseUpstream: null });
+          set({
+            rebaseTodoItems: [],
+            rebaseUpstream: null,
+            rebaseRevision: null,
+          });
         }
         await get().refreshCommitsAndStatus();
         if (!context.isCurrent() || !request.isCurrent()) return status;

@@ -24,6 +24,14 @@ interface UpdaterState {
   dismiss: () => void;
 }
 
+async function closeUpdate(update: Update | null) {
+  try {
+    await update?.close();
+  } catch (error) {
+    console.warn("[Updater] Failed to release update resource:", error);
+  }
+}
+
 export const useUpdaterStore = create<UpdaterState>((set, get) => ({
   status: "idle",
   version: null,
@@ -39,10 +47,20 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
       return;
     }
 
+    const { status, updateRef } = get();
+    if (
+      status === "checking" ||
+      status === "downloading" ||
+      status === "ready"
+    ) {
+      return;
+    }
+
     try {
       set({ status: "checking", error: null });
       console.log("[Updater] Checking for updates...");
       const update = await check();
+      await closeUpdate(updateRef);
 
       if (update?.available) {
         console.log(`[Updater] Update v${update.version} is available.`);
@@ -54,12 +72,13 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
         });
       } else {
         console.log("[Updater] No updates available.");
-        set({ status: "idle", updateRef: null });
+        await closeUpdate(update);
+        set({ status: "idle", version: null, updateRef: null });
       }
     } catch (err) {
       console.error("[Updater] Error checking for updates:", err);
       set({
-        status: "idle",
+        status: updateRef ? "available" : "idle",
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -69,7 +88,14 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
     const { updateRef, status } = get();
     // A second click while the first download runs would start another
     // download and install over it.
-    if (!updateRef || status === "downloading" || status === "ready") return;
+    if (
+      !updateRef ||
+      status === "checking" ||
+      status === "downloading" ||
+      status === "ready"
+    ) {
+      return;
+    }
 
     try {
       set({ status: "downloading", progress: 0, error: null });
@@ -95,7 +121,8 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
         }
       });
 
-      set({ status: "ready", progress: 100 });
+      await closeUpdate(updateRef);
+      set({ status: "ready", progress: 100, updateRef: null });
     } catch (err) {
       console.error("[Updater] Failed to download/install update:", err);
       set({

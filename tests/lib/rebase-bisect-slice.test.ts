@@ -33,6 +33,7 @@ const bisect: BisectState = {
   currentOid: "b".repeat(40),
   stepsRemaining: 2,
 };
+const revision = { headOid: "a".repeat(40), upstreamOid: "b".repeat(40) };
 const refresh = vi.fn<() => Promise<void>>();
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -60,16 +61,22 @@ beforeEach(() => {
 
 describe("rebase workflows", () => {
   it("keeps the latest plan when initialization responses arrive out of order", async () => {
-    const older = deferred<RebaseTodoItem[]>(),
-      newer = deferred<RebaseTodoItem[]>();
+    const older = deferred<{
+        items: RebaseTodoItem[];
+        revision: typeof revision;
+      }>(),
+      newer = deferred<{
+        items: RebaseTodoItem[];
+        revision: typeof revision;
+      }>();
     invoke
       .mockReturnValueOnce(older.promise)
       .mockReturnValueOnce(newer.promise);
     const first = useRepoStore.getState().initRebase("old-base");
     const second = useRepoStore.getState().initRebase("new-base");
-    newer.resolve([item]);
+    newer.resolve({ items: [item], revision });
     await second;
-    older.resolve([{ ...item, summary: "stale" }]);
+    older.resolve({ items: [{ ...item, summary: "stale" }], revision });
     await first;
     expect(useRepoStore.getState().rebaseUpstream).toBe("new-base");
     expect(useRepoStore.getState().rebaseTodoItems).toEqual([item]);
@@ -79,13 +86,18 @@ describe("rebase workflows", () => {
   });
 
   it("sends the edited plan with its full message, retaining it at a conflict", async () => {
-    useRepoStore.setState({ rebaseUpstream: "main", rebaseTodoItems: [item] });
+    useRepoStore.setState({
+      rebaseUpstream: "main",
+      rebaseRevision: revision,
+      rebaseTodoItems: [item],
+    });
     invoke.mockResolvedValue(conflict);
     expect(await useRepoStore.getState().startRebase()).toEqual(conflict);
-    expect(invoke).toHaveBeenCalledWith("rebase_start", {
+    expect(invoke).toHaveBeenCalledWith("start_rebase_preview", {
       repoPath: "/repo",
       upstream: "main",
       items: [item],
+      revision,
     });
     expect(useRepoStore.getState().rebaseTodoItems).toEqual([item]);
     expect(useRepoStore.getState().rebaseStatus).toEqual(conflict);
@@ -119,7 +131,11 @@ describe("rebase workflows", () => {
   );
 
   it("preserves the plan and releases loading after a failed start", async () => {
-    useRepoStore.setState({ rebaseUpstream: "main", rebaseTodoItems: [item] });
+    useRepoStore.setState({
+      rebaseUpstream: "main",
+      rebaseRevision: revision,
+      rebaseTodoItems: [item],
+    });
     invoke.mockRejectedValue({ message: "index locked", kind: "GitError" });
     await expect(useRepoStore.getState().startRebase()).rejects.toThrow();
     expect(useRepoStore.getState().rebaseTodoItems).toEqual([item]);

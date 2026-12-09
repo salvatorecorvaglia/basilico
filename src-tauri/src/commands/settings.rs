@@ -271,11 +271,99 @@ pub async fn save_settings<R: tauri::Runtime>(
     Ok(())
 }
 
-/// The stored GitHub token, for the one feature that sends it from the UI:
-/// the opt-in CI status badge's request to api.github.com.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubCiStatus {
+    status: &'static str,
+    workflow_name: Option<String>,
+    url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GithubWorkflowRuns {
+    workflow_runs: Vec<GithubWorkflowRun>,
+}
+
+#[derive(Deserialize)]
+struct GithubWorkflowRun {
+    status: String,
+    conclusion: Option<String>,
+    name: String,
+    html_url: String,
+}
+
 #[tauri::command]
-pub async fn get_github_pat() -> Result<Option<String>, AppError> {
-    tokio::task::spawn_blocking(crate::secrets::github_pat).await?
+pub async fn github_ci_status(owner: String, repo: String, branch: String) -> GithubCiStatus {
+    fetch_github_ci_status(&owner, &repo, &branch)
+        .await
+        .unwrap_or(GithubCiStatus {
+            status: "unknown",
+            workflow_name: None,
+            url: None,
+        })
+}
+
+async fn fetch_github_ci_status(owner: &str, repo: &str, branch: &str) -> Option<GithubCiStatus> {
+    let valid_segment = |segment: &str| {
+        !matches!(segment, "" | "." | "..")
+            && segment.len() <= 100
+            && segment
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    if !valid_segment(owner) || !valid_segment(repo) || branch.is_empty() || branch.len() > 1024 {
+        return None;
+    }
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("Basilico-Git-Client")
+        .build()
+        .ok()?;
+    let mut request = client
+        .get(format!(
+            "https://api.github.com/repos/{owner}/{repo}/actions/runs"
+        ))
+        .header("Accept", "application/vnd.github+json")
+        .query(&[("branch", branch), ("per_page", "1")]);
+    if let Some(token) = tokio::task::spawn_blocking(crate::secrets::github_pat)
+        .await
+        .ok()?
+        .ok()
+        .flatten()
+    {
+        request = request.bearer_auth(token);
+    }
+    let mut response = request.send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if body.len() + chunk.len() > 1024 * 1024 {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let run = serde_json::from_slice::<GithubWorkflowRuns>(&body)
+        .ok()?
+        .workflow_runs
+        .into_iter()
+        .next()?;
+    let status = match (run.status.as_str(), run.conclusion.as_deref()) {
+        ("queued" | "in_progress", _) => "running",
+        (_, Some("success")) => "success",
+        (_, Some("failure" | "timed_out")) => "failure",
+        _ => "unknown",
+    };
+    Some(GithubCiStatus {
+        status,
+        workflow_name: Some(run.name),
+        url: Some(run.html_url),
+    })
 }
 
 #[tauri::command]

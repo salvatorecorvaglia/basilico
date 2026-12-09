@@ -82,6 +82,11 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 export function ReflogInspector() {
+  const activeTabId = useRepoStore((state) => state.activeTabId);
+  return <RepositoryReflog key={activeTabId} />;
+}
+
+function RepositoryReflog() {
   const { addNotification } = useUIStore(
     useShallow((s) => ({ addNotification: s.addNotification })),
   );
@@ -148,13 +153,14 @@ export function ReflogInspector() {
   };
 
   const handleConfirmRestore = async () => {
-    if (!activeTabId || !restoreModalEntry) return;
+    if (!activeTabId || !restoreModalEntry?.expectedHeadOid) return;
     setIsRestoring(true);
     try {
       await restoreReflogEntry(
         activeTabId,
         restoreModalEntry.newOid,
         resetMode,
+        restoreModalEntry.expectedHeadOid,
       );
       addNotification({
         type: "success",
@@ -370,6 +376,7 @@ export function ReflogInspector() {
                       <button
                         type="button"
                         className="reflog-row-btn"
+                        disabled={!entry.expectedHeadOid}
                         onClick={() => setRestoreModalEntry(entry)}
                         title={`Reset HEAD to ${entry.newOid.slice(0, 7)}`}
                       >

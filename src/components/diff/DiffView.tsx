@@ -290,7 +290,7 @@ export function DiffView() {
     selectedFilePath,
     selectedFileIsStaged,
     renamedFrom,
-    localDiff?.truncated,
+    localDiff,
   ]);
 
   if (!selectedFilePath) {

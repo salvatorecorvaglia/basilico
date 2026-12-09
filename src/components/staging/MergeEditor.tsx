@@ -63,7 +63,7 @@ export function MergeEditor() {
 
   // Load conflict content
   useEffect(() => {
-    if (!activeConflictedPath) return;
+    if (!activeTabId || !activeConflictedPath) return;
 
     // Guard against an older request resolving after a newer one: switching
     // conflicted files mid-flight would otherwise load the previous file's
@@ -74,23 +74,8 @@ export function MergeEditor() {
     setLoadFailed(false);
     const fetchStages = async () => {
       try {
-        // Fetch ours/theirs from index stages
-        await loadConflictStages(activeConflictedPath);
-        if (cancelled) return;
-
-        // Fetch current working dir content with conflict markers
-        const contentPair = await commands.getFileContentPair(
-          activeTabId || "",
-          activeConflictedPath,
-          false,
-        );
-        if (cancelled) return;
-        if (contentPair.isBinary || contentPair.tooLarge) {
-          throw new Error(
-            "This conflict cannot be edited as text. Choose a side in Staging instead.",
-          );
-        }
-        setMergedValue(contentPair.modified);
+        const preview = await loadConflictStages(activeConflictedPath);
+        if (!cancelled && preview) setMergedValue(preview.workingContent);
       } catch (err) {
         if (cancelled) return;
         setLoadFailed(true);

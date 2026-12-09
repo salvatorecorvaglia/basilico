@@ -39,7 +39,12 @@ export function NotificationToast() {
               <Icon size={16} />
             </div>
             <div className="toast-content">
-              <p className="toast-message">{notif.message}</p>
+              <p
+                className="toast-message"
+                role={notif.type === "error" ? "alert" : "status"}
+              >
+                {notif.message}
+              </p>
               {notif.description && (
                 <p className="toast-description">{notif.description}</p>
               )}

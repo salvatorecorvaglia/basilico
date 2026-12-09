@@ -89,6 +89,7 @@ export const PER_TAB_RESET_STATE: Partial<RepoState> = {
   rebaseTodoItems: [],
   rebaseStatus: null,
   rebaseUpstream: null,
+  rebaseRevision: null,
   bisectState: null,
   // WorktreeSubmoduleSlice
   worktrees: [],

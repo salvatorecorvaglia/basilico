@@ -37,6 +37,11 @@
 
 ## Getting Started 🚀
 
+### Prerequisites
+
+- Node.js and pnpm versions compatible with `package.json`
+- A stable Rust toolchain, Git 2.23 or newer, and the platform build dependencies listed in the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+
 ### Development Setup
 
 1. **Clone the repository**:

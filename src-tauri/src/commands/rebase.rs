@@ -331,15 +331,36 @@ fn current_status(
     })
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebaseRevision {
+    pub head_oid: String,
+    pub upstream_oid: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RebasePreview {
+    pub items: Vec<RebaseTodoItem>,
+    pub revision: RebaseRevision,
+}
+
+#[cfg(feature = "test-utils")]
+pub async fn rebase_init(
+    repo_path: String,
+    upstream: String,
+) -> Result<Vec<RebaseTodoItem>, AppError> {
+    Ok(preview_rebase(repo_path, upstream).await?.items)
+}
+
 /// Build the rebase plan for `upstream..HEAD` *without* touching repository state.
 ///
 /// Opening the editor must not leave the repository mid-rebase — the previous
 /// implementation started one here, so cancelling the dialog stranded the repo.
 #[tauri::command]
-pub async fn rebase_init(
+pub async fn preview_rebase(
     repo_path: String,
     upstream: String,
-) -> Result<Vec<RebaseTodoItem>, AppError> {
+) -> Result<RebasePreview, AppError> {
     crate::state::ensure_open_repo(&repo_path)?;
     tokio::task::spawn_blocking(move || {
         let repo = Repository::open(&repo_path)?;
@@ -382,17 +403,42 @@ pub async fn rebase_init(
             )));
         }
 
-        Ok(items)
+        Ok(RebasePreview {
+            items,
+            revision: RebaseRevision {
+                head_oid: head_commit.id().to_string(),
+                upstream_oid: upstream_commit.id().to_string(),
+            },
+        })
     })
     .await?
 }
 
-/// Begin the rebase, handing `items` to git as the todo list.
-#[tauri::command]
+#[cfg(feature = "test-utils")]
 pub async fn rebase_start(
     repo_path: String,
     upstream: String,
     items: Vec<RebaseTodoItem>,
+) -> Result<RebaseStatus, AppError> {
+    start_rebase(repo_path, upstream, items, None).await
+}
+
+/// Begin the rebase, handing `items` to git as the todo list.
+#[tauri::command]
+pub async fn start_rebase_preview(
+    repo_path: String,
+    upstream: String,
+    items: Vec<RebaseTodoItem>,
+    revision: RebaseRevision,
+) -> Result<RebaseStatus, AppError> {
+    start_rebase(repo_path, upstream, items, Some(revision)).await
+}
+
+async fn start_rebase(
+    repo_path: String,
+    upstream: String,
+    items: Vec<RebaseTodoItem>,
+    revision: Option<RebaseRevision>,
 ) -> Result<RebaseStatus, AppError> {
     crate::state::ensure_open_repo(&repo_path)?;
     // `upstream` lands in a positional argv slot right after `-i`, where a value
@@ -413,6 +459,20 @@ pub async fn rebase_start(
             ));
         }
 
+        let upstream = if let Some(revision) = revision {
+            let head = git2::Oid::from_str(&revision.head_oid)?;
+            let target = git2::Oid::from_str(&revision.upstream_oid)?;
+            if repo.head()?.target() != Some(head)
+                || repo.revparse_single(&upstream)?.peel_to_commit()?.id() != target
+            {
+                return Err(AppError::invalid_state(
+                    "HEAD or upstream changed. Reopen the rebase preview.",
+                ));
+            }
+            target.to_string()
+        } else {
+            upstream
+        };
         let msg_dir = message_dir(&repo);
         let _ = fs::remove_dir_all(&msg_dir);
         fs::create_dir_all(&msg_dir)?;

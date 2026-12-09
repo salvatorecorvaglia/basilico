@@ -238,6 +238,16 @@ function App() {
     })),
   );
 
+  const [compact, setCompact] = React.useState(
+    () => window.matchMedia("(max-width: 900px)").matches,
+  );
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 900px)");
+    const update = () => setCompact(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
   // Load settings and restore tabs on mount
   useEffect(() => {
     const init = async () => {
@@ -314,14 +324,20 @@ function App() {
     // Sticky across the debounce window: if any event in the burst moved a
     // ref, the refresh that finally runs must reload the log.
     let pendingRefsChanged = false;
+    let pendingGeneration: number | undefined;
 
     const setupListener = async () => {
       const unsub = await listen<{ repoPath: string; refsChanged?: boolean }>(
         "repo:changed",
         (event) => {
           if (!active) return;
-          const currentActive = useRepoStore.getState().activeTabId;
+          const { activeTabId: currentActive, refreshGeneration } =
+            useRepoStore.getState();
           if (currentActive === event.payload.repoPath) {
+            if (pendingGeneration !== refreshGeneration) {
+              pendingRefsChanged = false;
+              pendingGeneration = refreshGeneration;
+            }
             pendingRefsChanged ||= event.payload.refsChanged === true;
             // Debounce watcher refreshes on the frontend
             if (timeoutId) {
@@ -330,7 +346,10 @@ function App() {
             timeoutId = setTimeout(() => {
               const refsChanged = pendingRefsChanged;
               pendingRefsChanged = false;
-              useRepoStore.getState().refreshOnFileSystemChange(refsChanged);
+              const state = useRepoStore.getState();
+              if (state.refreshGeneration === refreshGeneration) {
+                void state.refreshOnFileSystemChange(refsChanged);
+              }
             }, 300);
           }
         },
@@ -479,10 +498,21 @@ function App() {
           <ConflictBanner />
 
           {/* Main Content */}
-          <div className="app-content">
+          <div
+            className="app-content"
+            id="repository-panel"
+            role="tabpanel"
+            aria-labelledby="selected-repository-tab"
+          >
+            {compact && sidebarVisible && (
+              <details className="compact-repository-sidebar">
+                <summary>Repository navigation</summary>
+                <Sidebar />
+              </details>
+            )}
             <Group orientation="horizontal">
               {/* Sidebar */}
-              {sidebarVisible && (
+              {sidebarVisible && !compact && (
                 <>
                   <Panel
                     id="sidebar"

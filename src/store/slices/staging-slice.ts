@@ -44,7 +44,7 @@ export interface StagingSlice {
   loadStashDetail: (index: number) => Promise<void>;
   selectStashFile: (filePath: string | null) => Promise<void>;
   createBranchFromStash: (index: number, branchName: string) => Promise<void>;
-  loadConflictStages: (filePath: string) => Promise<void>;
+  loadConflictStages: (filePath: string) => Promise<ConflictStages | undefined>;
   resolveConflictStages: (
     filePath: string,
     mergedContent: string,
@@ -480,6 +480,7 @@ export const createStagingSlice: StateCreator<
       // Guard: only apply if still the same tab and the same file is still active
       if (request.isCurrent() && get().activeConflictedPath === filePath) {
         set({ conflictStages: stages });
+        return stages;
       }
     } catch (err) {
       if (!request.isCurrent()) return;
@@ -497,10 +498,15 @@ export const createStagingSlice: StateCreator<
       "staging",
       "Failed to resolve conflict",
       async (activeTabId, context) => {
+        const { activeConflictedPath, conflictStages } = get();
+        if (activeConflictedPath !== filePath || !conflictStages?.revision) {
+          throw new Error("Reload the conflict before saving.");
+        }
         await commands.saveMergedResolution(
           activeTabId,
           filePath,
           mergedContent,
+          conflictStages.revision,
           { errorPrefix: "Failed to resolve conflict" },
         );
         if (!context.isCurrent()) return;

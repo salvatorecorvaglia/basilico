@@ -72,7 +72,7 @@ async function fetchLogIfChanged(
 
     const commits = await commands.getLog(
       tabId,
-      Math.max(DEFAULT_COMMIT_PAGE_SIZE, loaded.length),
+      Math.min(1_000, Math.max(DEFAULT_COMMIT_PAGE_SIZE, loaded.length)),
       firstParentOnly,
       hideRemoteBranches,
       pathFilter,
@@ -505,6 +505,10 @@ export const createGitDataSlice: StateCreator<
           update.hasMoreCommits = true;
         }
         set(update);
+        const { selectedFilePath, selectedFileIsStaged } = get();
+        if (statusTicket.isCurrent() && selectedFilePath) {
+          await get().selectLocalFile(selectedFilePath, selectedFileIsStaged);
+        }
       }
     } catch (err) {
       console.error("Failed to refresh on file change:", err);
@@ -561,14 +565,16 @@ export const createGitDataSlice: StateCreator<
       // Request only the next page. The backend still walks the preceding
       // commits to keep graph lanes aligned, but no longer re-serialises them,
       // so scrolling is linear in what is actually new rather than quadratic.
+      const pageSize = Math.min(count, 1_000);
       const page = await commands.getLog(
         activeTabId,
-        count,
+        pageSize,
         firstParentOnly,
         hideRemoteBranches,
         pathFilter,
         { silent: true },
         commits.length,
+        logVersion?.split("|", 1)[0],
       );
 
       // Guard: a tab switch during the fetch must not paste this tab's commits
@@ -597,7 +603,7 @@ export const createGitDataSlice: StateCreator<
 
       set({
         commits: [...get().commits, ...fresh],
-        hasMoreCommits: page.length >= count,
+        hasMoreCommits: page.length >= pageSize,
       });
     } catch (err) {
       if (!request.isCurrent()) return;

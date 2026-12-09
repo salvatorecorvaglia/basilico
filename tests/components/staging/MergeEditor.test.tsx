@@ -63,12 +63,8 @@ describe("MergeEditor", () => {
           base: null,
           ours: "our file",
           theirs: "their file",
-        });
-      }
-      if (cmd === "get_file_content_pair") {
-        return Promise.resolve({
-          original: "",
-          modified: MERGED_WITH_TWO_BLOCKS,
+          workingContent: MERGED_WITH_TWO_BLOCKS,
+          revision: "preview",
         });
       }
       return Promise.resolve(undefined);
@@ -147,17 +143,11 @@ describe("MergeEditor", () => {
   it.each(["isBinary", "tooLarge"])(
     "never saves an unsupported %s file",
     async (flag) => {
-      invokeMock.mockImplementation((cmd: string) =>
-        Promise.resolve(
-          cmd === "get_conflict_stages"
-            ? { base: null, ours: "ours", theirs: "theirs" }
-            : { original: "", modified: "", [flag]: true },
-        ),
-      );
+      invokeMock.mockRejectedValue(new Error(flag));
       render(<MergeEditor />);
       await waitFor(() =>
         expect(invokeMock).toHaveBeenCalledWith(
-          "get_file_content_pair",
+          "get_conflict_stages",
           expect.anything(),
         ),
       );
@@ -170,24 +160,22 @@ describe("MergeEditor", () => {
         screen.getByRole("button", { name: /Save Resolution/ }),
       ).toBeDisabled();
       expect(invokeMock).not.toHaveBeenCalledWith(
-        "save_merged_resolution",
+        "save_merge_preview",
         expect.anything(),
       );
     },
   );
 
   it("accepts diff3 ours without copying the ancestor and rejects partial markers", async () => {
-    invokeMock.mockImplementation((cmd: string) =>
-      Promise.resolve(
-        cmd === "get_conflict_stages"
-          ? { base: "base", ours: "ours", theirs: "theirs" }
-          : {
-              original: "",
-              modified:
-                "<<<<<<<<< ours\nours\n||||||||| base\nancestor\n=========\ntheirs\n>>>>>>>>> theirs\n",
-            },
-      ),
-    );
+    invokeMock.mockResolvedValue({
+      base: "base",
+      ours: "ours",
+      theirs: "theirs",
+      workingContent:
+        "<<<<<<<<< ours\nours\n||||||||| base\nancestor\n=========\ntheirs\n>>>>>>>>> theirs\n",
+      markerSize: 9,
+      revision: "preview",
+    });
     render(<MergeEditor />);
     await screen.findByText(/Conflict 1 of 1/);
     await userEvent.click(screen.getByText("Accept Ours"));
@@ -196,7 +184,7 @@ describe("MergeEditor", () => {
       screen.getByRole("button", { name: /Save Resolution/ }),
     ).toBeEnabled();
     fireEvent.change(editableTextarea(), {
-      target: { value: "<<<<<<< ours\nunfinished" },
+      target: { value: "<<<<<<<<< ours\nunfinished" },
     });
     expect(
       screen.getByRole("button", { name: /Save Resolution/ }),

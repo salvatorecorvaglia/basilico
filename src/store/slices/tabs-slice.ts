@@ -318,6 +318,7 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
             return;
           }
           const info = result.value;
+          if (infoByPath.has(info.path)) return;
 
           // Add to recent repositories
           addRepoToRecent(info);

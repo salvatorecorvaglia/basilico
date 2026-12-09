@@ -103,6 +103,7 @@ fn try_open_mac_app(app_name: &str, path: &str) -> bool {
 
 #[tauri::command]
 pub async fn open_external_tool(path: String, tool: String) -> Result<(), AppError> {
+    crate::state::ensure_open_repo(&path)?;
     tokio::task::spawn_blocking(move || {
         let path_buf = std::path::PathBuf::from(&path);
         if !path_buf.exists() {
@@ -156,8 +157,10 @@ pub async fn open_external_tool(path: String, tool: String) -> Result<(), AppErr
                     }
 
                     let mut c = crate::commands::new_command("cmd");
-                    c.args(["/c", "start", "cmd", "/K", "cd", "/d", &path]);
-                    c
+                    c.current_dir(&path);
+                    return c.spawn().map(|mut child| {
+                        std::thread::spawn(move || { let _ = child.wait(); });
+                    }).map_err(Into::into);
                 }
                 #[cfg(target_os = "linux")]
                 {

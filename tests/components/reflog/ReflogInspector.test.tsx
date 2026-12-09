@@ -13,6 +13,7 @@ import { useRepoStore } from "../../../src/store/repo-store";
 
 const entry = (index: number, message: string): ReflogEntry => ({
   index,
+  expectedHeadOid: "1".repeat(40),
   oldOid: "0".repeat(40),
   newOid: `${index}`.padEnd(40, "a"),
   committerName: "Ada Lovelace",

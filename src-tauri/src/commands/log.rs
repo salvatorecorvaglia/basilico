@@ -26,14 +26,26 @@ pub async fn get_log<R: tauri::Runtime>(
     hide_remotes: Option<bool>,
     path_filter: Option<String>,
     skip: Option<usize>,
+    expected_fingerprint: Option<String>,
 ) -> Result<Vec<graph::GraphCommit>, AppError> {
     crate::state::ensure_open_repo(&path)?;
     tokio::task::spawn_blocking(move || {
-        let max = max_commits.unwrap_or(1000);
+        let max = max_commits.unwrap_or(1000).min(1000);
         let fp = first_parent.unwrap_or(false);
         let hr = hide_remotes.unwrap_or(false);
         let state = app.state::<AppState>();
-        graph::build_graph_page_cached(
+        let check_fingerprint = || -> Result<(), AppError> {
+            if let Some(expected) = &expected_fingerprint {
+                if graph::graph_fingerprint(&path, hr)? != *expected {
+                    return Err(AppError::invalid_state(
+                        "Repository history changed. Refresh and retry.",
+                    ));
+                }
+            }
+            Ok(())
+        };
+        check_fingerprint()?;
+        let page = graph::build_graph_page_cached(
             &path,
             skip.unwrap_or(0),
             max,
@@ -41,7 +53,9 @@ pub async fn get_log<R: tauri::Runtime>(
             hr,
             path_filter.as_deref(),
             &state.graph_lane_cache,
-        )
+        )?;
+        check_fingerprint()?;
+        Ok(page)
     })
     .await?
 }

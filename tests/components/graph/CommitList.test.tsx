@@ -53,22 +53,25 @@ describe("CommitList", () => {
     });
 
     fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(useRepoStore.getState().selectedCommitOid).toBe("a");
+
+    fireEvent.keyDown(screen.getByText("commit a"), { key: "ArrowDown" });
     await waitFor(() => {
       expect(useRepoStore.getState().selectedCommitOid).toBe("b");
     });
 
-    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByText("commit b"), { key: "ArrowDown" });
     await waitFor(() => {
       expect(useRepoStore.getState().selectedCommitOid).toBe("c");
     });
 
     // Already at the last row — ArrowDown must not run off the end.
-    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByText("commit c"), { key: "ArrowDown" });
     await waitFor(() => {
       expect(useRepoStore.getState().selectedCommitOid).toBe("c");
     });
 
-    fireEvent.keyDown(document.body, { key: "ArrowUp" });
+    fireEvent.keyDown(screen.getByText("commit c"), { key: "ArrowUp" });
     await waitFor(() => {
       expect(useRepoStore.getState().selectedCommitOid).toBe("b");
     });

@@ -1,6 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
-  fetchGitHubCiStatus,
   getCommitUrl,
   getFileBlameUrl,
   parseRemoteUrl,
@@ -89,42 +88,6 @@ describe("forge-links — hosts that are not github.com", () => {
   it("does not treat a host merely containing 'github' as github.com", () => {
     const parsed = parseRemoteUrl("https://github.evil.example/owner/repo");
     expect(parsed?.provider).toBe("generic");
-  });
-
-  it("never calls the GitHub API for a non-github.com remote", async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-    try {
-      const result = await fetchGitHubCiStatus(
-        "git@gitlab.company.internal:team/api.git",
-        "main",
-        "ghp_secret_token",
-      );
-      expect(result).toEqual({ status: "unknown" });
-      expect(fetchSpy).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("encodes the owner and repo segments of the API URL", async () => {
-    const fetchSpy = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ workflow_runs: [] }),
-    });
-    vi.stubGlobal("fetch", fetchSpy);
-    try {
-      await fetchGitHubCiStatus(
-        "https://github.com/owner/nested/repo",
-        "feature/x",
-      );
-      const [url] = fetchSpy.mock.calls[0];
-      expect(url).toBe(
-        "https://api.github.com/repos/owner/nested%2Frepo/actions/runs?branch=feature%2Fx&per_page=1",
-      );
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 });
 

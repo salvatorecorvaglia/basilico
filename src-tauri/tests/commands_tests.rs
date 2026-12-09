@@ -58,6 +58,45 @@ async fn test_checkout_branch_with_slash() {
 }
 
 #[tokio::test]
+async fn checkout_refusal_preserves_head_index_and_worktree() {
+    let scratch = TempRepo::new();
+    let repo = TempRepo::new();
+    repo.write_file("file.txt", "before");
+    repo.commit("before");
+    repo.repo
+        .branch(
+            "linked",
+            &repo.repo.head().unwrap().peel_to_commit().unwrap(),
+            false,
+        )
+        .unwrap();
+    repo.write_file("file.txt", "after");
+    repo.commit("after");
+
+    let linked_ref = repo.repo.find_reference("refs/heads/linked").unwrap();
+    let mut options = git2::WorktreeAddOptions::new();
+    options.reference(Some(&linked_ref));
+    repo.repo
+        .worktree("linked", &scratch.path.join("linked"), Some(&options))
+        .unwrap();
+
+    let head = repo.repo.head().unwrap().target();
+    let index = std::fs::read(repo.repo.path().join("index")).unwrap();
+    assert!(checkout_branch(repo.path_str().into(), "linked".into())
+        .await
+        .is_err());
+    assert_eq!(repo.repo.head().unwrap().target(), head);
+    assert_eq!(
+        std::fs::read(repo.repo.path().join("index")).unwrap(),
+        index
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.path.join("file.txt")).unwrap(),
+        "after"
+    );
+}
+
+#[tokio::test]
 async fn test_create_rename_delete_branch() {
     let repo = TempRepo::new();
     repo.write_file("test.txt", "hello");
@@ -298,9 +337,10 @@ async fn test_create_commit_without_author_config_returns_error() {
 
 #[test]
 fn test_normalize_git_path() {
-    assert_eq!(normalize_git_path("src\\main.rs"), "src/main.rs");
     assert_eq!(normalize_git_path("src/main.rs"), "src/main.rs");
-    assert_eq!(normalize_git_path("a\\b\\c.txt"), "a/b/c.txt");
+    let input = r"src\main.rs";
+    let expected = if cfg!(windows) { "src/main.rs" } else { input };
+    assert_eq!(normalize_git_path(input), expected);
 }
 
 #[test]
@@ -1092,6 +1132,7 @@ async fn test_get_reflog_and_restore() {
         repo.path_str().to_string(),
         commit1_oid.to_string(),
         "hard".to_string(),
+        entries[0].expected_head_oid.clone().unwrap(),
     )
     .await;
 
@@ -4416,7 +4457,7 @@ async fn test_resolution_honors_custom_short_markers() {
     let stages = get_conflict_stages(repo.path_str().into(), "data".into())
         .await
         .unwrap();
-    assert_eq!(stages.marker_size, 2);
+    assert_eq!(stages.stages.marker_size, 2);
     let before = std::fs::read(repo.path.join("data")).unwrap();
     assert!(save_merged_resolution(
         repo.path_str().into(),
@@ -4926,4 +4967,31 @@ async fn test_content_pair_rejects_root_and_nul_selections_without_panicking() {
             assert_eq!(error.message, "Select a working-tree file.");
         }
     }
+}
+
+#[tokio::test]
+async fn merge_preview_rejects_an_external_edit() {
+    let repo = conflicted_repo("data", Some(b"ours\n"), Some(b"theirs\n")).await;
+    let preview = get_conflict_stages(repo.path_str().into(), "data".into())
+        .await
+        .unwrap();
+    repo.write_file("data", "external edit\n");
+    let error = basilico_lib::commands::conflict_resolver::save_merge_preview(
+        repo.path_str().into(),
+        "data".into(),
+        "stale resolution".into(),
+        preview.revision,
+    )
+    .await
+    .unwrap_err();
+    assert!(error.message.contains("conflict changed"));
+    assert_eq!(
+        std::fs::read_to_string(repo.path.join("data")).unwrap(),
+        "external edit\n"
+    );
+    assert!(git2::Repository::open(repo.path_str())
+        .unwrap()
+        .index()
+        .unwrap()
+        .has_conflicts());
 }

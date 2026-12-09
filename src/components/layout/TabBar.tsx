@@ -59,7 +59,38 @@ export function TabBar() {
               <button
                 type="button"
                 role="tab"
+                id={isActive ? "selected-repository-tab" : undefined}
                 aria-selected={isActive}
+                aria-controls="repository-panel"
+                tabIndex={isActive ? 0 : -1}
+                onKeyDown={(event) => {
+                  const index = tabs.findIndex((entry) => entry.id === tab.id);
+                  const last = tabs.length - 1;
+                  let next: number;
+                  switch (event.key) {
+                    case "ArrowLeft":
+                      next = index === 0 ? last : index - 1;
+                      break;
+                    case "ArrowRight":
+                      next = index === last ? 0 : index + 1;
+                      break;
+                    case "Home":
+                      next = 0;
+                      break;
+                    case "End":
+                      next = last;
+                      break;
+                    default:
+                      return;
+                  }
+                  event.preventDefault();
+                  const tablist =
+                    event.currentTarget.closest('[role="tablist"]');
+                  switchTab(tabs[next].id);
+                  tablist
+                    ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                    [next]?.focus();
+                }}
                 className="tabbar-tab-button"
                 onClick={() => switchTab(tab.id)}
                 aria-label={tab.name}
@@ -70,7 +101,19 @@ export function TabBar() {
               <button
                 type="button"
                 className="tabbar-tab-close"
-                onClick={() => closeTab(tab.id)}
+                onClick={(event) => {
+                  const root = event.currentTarget.closest(".tabbar");
+                  closeTab(tab.id);
+                  requestAnimationFrame(() => {
+                    const next = root?.querySelector<HTMLButtonElement>(
+                      '[role="tab"][aria-selected="true"]',
+                    );
+                    (
+                      next ??
+                      root?.querySelector<HTMLButtonElement>(".tabbar-add")
+                    )?.focus();
+                  });
+                }}
                 aria-label={`Close tab for ${tab.name}`}
               >
                 <X size={12} />
@@ -84,6 +127,7 @@ export function TabBar() {
         type="button"
         className="tabbar-add"
         onClick={handleOpenRepo}
+        aria-label="Open Repository"
         title="Open Repository"
       >
         <Plus size={16} />

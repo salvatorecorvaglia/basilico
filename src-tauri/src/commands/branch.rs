@@ -71,76 +71,33 @@ pub async fn checkout_branch(path: String, name: String) -> Result<(), AppError>
 
         let repo = Repository::open(&path)?;
 
-        // A full 40-character hex string is treated as a commit OID. The length
-        // check matters: `Oid::from_str` also accepts shorter hex strings and
-        // zero-pads them, so branches with all-hex names ("add", "beef") would
-        // otherwise be checked out as a detached HEAD at a bogus OID.
-        let looks_like_full_oid = name.len() == 40 && name.chars().all(|c| c.is_ascii_hexdigit());
-
-        if looks_like_full_oid && repo.find_branch(&name, git2::BranchType::Local).is_err() {
-            let oid = git2::Oid::from_str(&name)?;
-            let commit = repo.find_commit(oid)?;
-            let obj = commit.into_object();
-
-            let mut opts = git2::build::CheckoutBuilder::new();
-            opts.safe();
-            repo.checkout_tree(&obj, Some(&mut opts))?;
-            repo.set_head_detached(oid)?;
-            return Ok(());
-        }
-
-        // Check if it is a tag reference (refs/tags/...)
-        if name.starts_with("refs/tags/") {
-            let reference = repo.find_reference(&name)?;
-            let commit = reference.peel_to_commit()?;
-            let obj = commit.clone().into_object();
-
-            let mut opts = git2::build::CheckoutBuilder::new();
-            opts.safe();
-            repo.checkout_tree(&obj, Some(&mut opts))?;
-            repo.set_head_detached(commit.id())?;
-            return Ok(());
-        }
-
-        // Handle normal branches and remote branches
-        let ref_name = if repo.find_branch(&name, git2::BranchType::Local).is_ok() {
-            format!("refs/heads/{}", name)
-        } else if name.contains('/') && !name.starts_with("refs/") {
-            // Handle remote branches: "origin/feature" -> checkout local tracking branch "feature"
-            let parts: Vec<&str> = name.splitn(2, '/').collect();
-            if parts.len() == 2 {
-                let local_name = parts[1];
-                if let Ok(local_branch) = repo.find_branch(local_name, git2::BranchType::Local) {
-                    local_branch.get().name().unwrap_or("").to_string()
-                } else {
-                    let remote_ref = format!("refs/remotes/{}", name);
-                    let remote_reference = repo.find_reference(&remote_ref)?;
-                    let commit = remote_reference.peel_to_commit()?;
-                    let mut new_branch = repo.branch(local_name, &commit, false)?;
-                    // Logged rather than discarded: without an upstream the
-                    // branch shows 0/0 ahead-behind forever, which reads as
-                    // "in sync" rather than "not tracked".
-                    if let Err(e) = new_branch.set_upstream(Some(&name)) {
-                        log::warn!("Failed to set upstream for '{}': {}", local_name, e);
-                    }
-                    new_branch.get().name().unwrap_or("").to_string()
-                }
-            } else {
-                format!("refs/heads/{}", name)
-            }
-        } else if name.starts_with("refs/") {
-            name.clone()
-        } else {
-            format!("refs/heads/{}", name)
+        let switch = |args: &[&str]| {
+            let mut command = vec!["switch", "--no-overwrite-ignore"];
+            command.extend_from_slice(args);
+            crate::commands::run_git_cmd(&command, &path).map(|_| ())
         };
 
-        let obj = repo.revparse_single(&ref_name)?;
-        let mut opts = git2::build::CheckoutBuilder::new();
-        opts.safe(); // Prevents checkout if it overwrites local dirty changes
-        repo.checkout_tree(&obj, Some(&mut opts))?;
-
-        repo.set_head(&ref_name)?;
-        Ok(())
+        if repo.find_branch(&name, git2::BranchType::Local).is_ok() {
+            return switch(&["--no-guess", "--", &name]);
+        }
+        if let Some(local) = name.strip_prefix("refs/heads/") {
+            return switch(&["--no-guess", "--", local]);
+        }
+        let full_oid = name.len() == 40 && name.bytes().all(|byte| byte.is_ascii_hexdigit());
+        if full_oid || name.starts_with("refs/") {
+            let commit = repo.revparse_single(&name)?.peel_to_commit()?;
+            return switch(&["--detach", "--", &commit.id().to_string()]);
+        }
+        if let Some((_, local)) = name.split_once('/') {
+            let remote_ref = format!("refs/remotes/{name}");
+            repo.find_reference(&remote_ref)?.peel_to_commit()?;
+            if repo.find_branch(local, git2::BranchType::Local).is_ok() {
+                return switch(&["--no-guess", "--", local]);
+            }
+            crate::commands::validate_git_argument(local, "Branch name")?;
+            return switch(&["--track", "-c", local, "--", &remote_ref]);
+        }
+        switch(&["--no-guess", "--", &name])
     })
     .await?
 }

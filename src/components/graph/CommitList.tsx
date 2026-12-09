@@ -216,6 +216,7 @@ export function CommitList() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
+      if (!parentRef.current?.contains(target)) return;
       const isInput =
         target &&
         (target.tagName === "INPUT" ||
@@ -504,7 +505,12 @@ export function CommitList() {
                     // tabindex): every row used to be -1, so Tab skipped the
                     // commit list entirely.
                     role="button"
-                    tabIndex={isSelected ? 0 : -1}
+                    tabIndex={
+                      isSelected ||
+                      (!selectedCommitOid && virtualRow.index === 0)
+                        ? 0
+                        : -1
+                    }
                     aria-pressed={isSelected}
                     className={`commit-row ${isSelected ? "selected" : ""}`}
                     style={{
