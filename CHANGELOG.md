@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refresh branch and tag lists when Git metadata changes.
 - Keep the Tauri runtime and dialog plugin on the versions compatible with the
   current GTK and desktop test stack.
+- Update frontend and Rust dependencies, including Lucide `1.89.0`, Biome `2.6.10`, Vite `8.4.2`, and the Tauri CLI `2.13.0`.
 
 ### Fixed
 
