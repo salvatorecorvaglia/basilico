@@ -18,10 +18,6 @@ import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { DiffHunkInfo } from "../../lib/git-types";
 import { constructHunkPatch } from "../../lib/hunk-patch";
-import {
-  type FileContentPair,
-  getFileContentPair,
-} from "../../lib/tauri-commands";
 import { useDarkMode } from "../../lib/use-dark-mode";
 import { getLanguageFromPath } from "../../lib/utils";
 import { useRepoStore } from "../../store/repo-store";
@@ -30,6 +26,8 @@ import "./DiffView.css";
 import { reportError } from "../../lib/git-error";
 // Registers the bundled Monaco + workers; keeps it off the startup chunk.
 import { disposeModelsOnUnmount } from "../../lib/monaco-setup";
+
+import { useDiffContents } from "./use-diff-contents";
 
 export function DiffView() {
   const isDark = useDarkMode();
@@ -87,8 +85,14 @@ export function DiffView() {
 
   const [viewMode, setViewMode] = useState<"visual" | "hunk">("visual");
   const [splitView, setSplitView] = useState(true);
-  const [contents, setContents] = useState<FileContentPair | null>(null);
-  const [loadingContents, setLoadingContents] = useState(false);
+  const { contents, loadingContents, selectedLines, setSelectedLines } =
+    useDiffContents(
+      activeTabId,
+      selectedFilePath,
+      selectedFileIsStaged,
+      renamedFrom,
+      localDiff,
+    );
 
   const [editorInstance, setEditorInstance] =
     useState<editor.IStandaloneDiffEditor | null>(null);
@@ -114,11 +118,6 @@ export function DiffView() {
       disposablesRef.current = [];
     };
   }, []);
-
-  // Track checked line indices per hunk: key is hunkIndex, value is Set of lineIndices
-  const [selectedLines, setSelectedLines] = useState<
-    Record<number, Set<number>>
-  >({});
 
   // Fired from the Monaco glyph-margin onMouseDown handlers below — Monaco
   // doesn't expose the glyph margin as a focusable/keyboard-operable target,
@@ -251,47 +250,6 @@ export function DiffView() {
       modCollection.clear();
     };
   }, [editorInstance, monacoInstance, localDiff, selectedFileIsStaged]);
-
-  // Fetch full contents for Monaco editor when selected file changes
-  useEffect(() => {
-    if (!activeTabId || !selectedFilePath || localDiff?.truncated) {
-      setContents(null);
-      return;
-    }
-
-    // Guard against an older request for a previously-selected file resolving
-    // after a newer one — without this, rapidly clicking through files could
-    // silently overwrite the editor with the wrong file's content while the
-    // header still showed the newly-selected path.
-    let cancelled = false;
-    setLoadingContents(true);
-    setSelectedLines({});
-    getFileContentPair(
-      activeTabId,
-      selectedFilePath,
-      selectedFileIsStaged,
-      renamedFrom,
-    )
-      .then((data) => {
-        if (!cancelled) setContents(data);
-      })
-      .catch((err) => {
-        console.error("Failed to load file contents:", err);
-        if (!cancelled) setContents(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingContents(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    activeTabId,
-    selectedFilePath,
-    selectedFileIsStaged,
-    renamedFrom,
-    localDiff,
-  ]);
 
   if (!selectedFilePath) {
     return (

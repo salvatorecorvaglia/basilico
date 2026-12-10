@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Add keyboard navigation to repository tabs and keep repository navigation
+  accessible in a collapsible panel at narrow window widths.
+- Bound history pages and reuse compact graph checkpoints when scrolling deep
+  into a repository. Refresh the selected diff after working-tree changes and
+  refresh branch and tag lists when Git metadata changes.
+- Keep the Tauri runtime and dialog plugin on the versions compatible with the
+  current GTK and desktop test stack.
+
+### Fixed
+
+- Preserve HEAD, the index, and working files when Git refuses a branch switch
+  because the branch is checked out in another worktree.
+- Reject stale merge resolutions, rebase plans, and reflog resets. Keep the
+  merge draft available until the user reloads the conflict.
+- Apply conflict-side choices only to the selected file, even when its name
+  contains Git pathspec characters. Clarify what “ours” and “theirs” mean during
+  a rebase.
+- Deduplicate restored repository tabs and keep delayed filesystem refreshes
+  tied to the repository that triggered them.
+- Close superseded updater handles and improve Windows terminal launching and
+  subprocess cleanup.
+
+### Security
+
+- Keep GitHub tokens in the native backend for CI status checks and pass SSH
+  key-generation passphrases through standard input.
+- Require signed updater artifacts for public releases and verify them before
+  publication. Pin external GitHub Actions to commit SHAs and run dependency
+  audits on tagged builds.
+
 ## [1.3.2] - 2026-12-03
 
 ### Changed

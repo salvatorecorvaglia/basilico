@@ -2,18 +2,6 @@ use crate::error::AppError;
 use crate::git::diff_parser;
 
 #[tauri::command]
-pub async fn get_workdir_diff(path: String) -> Result<Vec<diff_parser::FileDiff>, AppError> {
-    crate::state::ensure_open_repo(&path)?;
-    tokio::task::spawn_blocking(move || diff_parser::get_workdir_diff(&path)).await?
-}
-
-#[tauri::command]
-pub async fn get_staged_diff(path: String) -> Result<Vec<diff_parser::FileDiff>, AppError> {
-    crate::state::ensure_open_repo(&path)?;
-    tokio::task::spawn_blocking(move || diff_parser::get_staged_diff(&path)).await?
-}
-
-#[tauri::command]
 pub async fn get_commit_diff(
     path: String,
     oid: String,

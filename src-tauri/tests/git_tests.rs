@@ -1088,3 +1088,60 @@ fn test_diff_does_not_return_partial_hunks_for_an_oversized_line() {
     assert!(diff.hunks[0].lines.iter().all(|line| line.origin == "info"));
     assert!(serde_json::to_vec(&diff).unwrap().len() < 1024);
 }
+
+#[test]
+#[ignore = "generates a 50,500-commit repository for local timing measurements"]
+fn benchmark_deep_graph_pages() {
+    use std::time::Instant;
+
+    let fixture = TempRepo::new();
+    fixture.write_file("tracked.txt", "baseline");
+    fixture.commit("baseline");
+    let repo = &fixture.repo;
+    let mut parent = repo.head().unwrap().peel_to_commit().unwrap();
+    let tree = parent.tree().unwrap();
+    let signature = git2::Signature::now("Benchmark", "bench@example.invalid").unwrap();
+    for index in 1..50_500 {
+        let oid = repo
+            .commit(
+                None,
+                &signature,
+                &signature,
+                &format!("commit {index}"),
+                &tree,
+                &[&parent],
+            )
+            .unwrap();
+        parent = repo.find_commit(oid).unwrap();
+    }
+    let head_ref = repo.head().unwrap().name().unwrap().to_string();
+    repo.reference(&head_ref, parent.id(), true, "benchmark history")
+        .unwrap();
+
+    for index in 0..500 {
+        let local = format!("refs/heads/bench-{index}");
+        let upstream = format!("refs/remotes/bench/bench-{index}");
+        repo.reference(&local, parent.id(), true, "benchmark branch")
+            .unwrap();
+        repo.reference(&upstream, parent.id(), true, "benchmark upstream")
+            .unwrap();
+    }
+    let started = Instant::now();
+    assert!(get_status(fixture.path_str()).is_ok());
+    eprintln!("worktree status: {:?}", started.elapsed());
+    let started = Instant::now();
+    let branches = list_branches(fixture.path_str()).unwrap();
+    assert!(branches.len() > 500);
+    eprintln!("branch listing: {:?}", started.elapsed());
+
+    let cache = LaneCache::default();
+    for offset in [0, 20_000, 20_500, 50_000] {
+        let start = Instant::now();
+        let page =
+            build_graph_page_cached(fixture.path_str(), offset, 500, false, false, None, &cache)
+                .unwrap();
+        eprintln!("page at {offset:>5}: {:?}", start.elapsed());
+        assert_eq!(page.len(), 500);
+        assert_eq!(page[0].message, format!("commit {}", 50_499 - offset));
+    }
+}

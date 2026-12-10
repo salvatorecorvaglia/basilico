@@ -51,6 +51,22 @@ beforeEach(() => {
 });
 
 describe("request lifecycle", () => {
+  it("refreshes the selected diff on a worktree event without fetching refs", async () => {
+    useRepoStore.setState({
+      selectedFilePath: "tracked.txt",
+      selectedFileIsStaged: false,
+    });
+    invokeMock.mockImplementation((name: string) =>
+      Promise.resolve(name === "get_status" ? status : { tag: "updated diff" }),
+    );
+    await useRepoStore.getState().refreshOnFileSystemChange(false);
+    expect(useRepoStore.getState().localDiff).toEqual({ tag: "updated diff" });
+    expect(invokeMock.mock.calls.map(([command]) => command)).toEqual([
+      "get_status",
+      "get_file_diff",
+    ]);
+  });
+
   it("does not let an old session's diff or cleanup overwrite a new request", async () => {
     const old = deferred(),
       fresh = deferred();

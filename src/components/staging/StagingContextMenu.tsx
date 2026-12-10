@@ -7,6 +7,7 @@ import * as ContextMenu from "@radix-ui/react-context-menu";
 import { Calendar, Check, Clock, Plus, Trash2, Undo2 } from "lucide-react";
 import { reportError } from "../../lib/git-error";
 import type { ActiveView } from "../../lib/git-types";
+import { conflictSideLabels } from "../../lib/repo-state";
 import { getFileName } from "../../lib/utils";
 import { useRepoStore } from "../../store/repo-store";
 import { useUIStore } from "../../store/ui-store";
@@ -61,6 +62,9 @@ export function StagingContextMenu({
   addNotification,
   openConfirm,
 }: StagingContextMenuProps) {
+  const sides = conflictSideLabels(
+    useRepoStore((state) => state.status?.state),
+  );
   return (
     <ContextMenu.Portal>
       <ContextMenu.Content className="radix-context-menu">
@@ -73,7 +77,7 @@ export function StagingContextMenu({
                   await resolveConflictWithSide(filePath, "ours");
                   addNotification({
                     type: "success",
-                    message: `Resolved conflict in ${getFileName(filePath)} using Ours (Local)`,
+                    message: `Resolved conflict in ${getFileName(filePath)} using ${sides.ours}`,
                   });
                 } catch (err) {
                   reportError(err, "Failed to resolve conflict");
@@ -81,7 +85,7 @@ export function StagingContextMenu({
               }}
             >
               <Check size={12} />
-              <span>Accept Ours (Local)</span>
+              <span>Accept {sides.ours}</span>
             </ContextMenu.Item>
             <ContextMenu.Item
               className="context-menu-item"
@@ -90,7 +94,7 @@ export function StagingContextMenu({
                   await resolveConflictWithSide(filePath, "theirs");
                   addNotification({
                     type: "success",
-                    message: `Resolved conflict in ${getFileName(filePath)} using Theirs (Incoming)`,
+                    message: `Resolved conflict in ${getFileName(filePath)} using ${sides.theirs}`,
                   });
                 } catch (err) {
                   reportError(err, "Failed to resolve conflict");
@@ -98,7 +102,7 @@ export function StagingContextMenu({
               }}
             >
               <Check size={12} />
-              <span>Accept Theirs (Incoming)</span>
+              <span>Accept {sides.theirs}</span>
             </ContextMenu.Item>
           </>
         )}

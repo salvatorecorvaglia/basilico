@@ -502,18 +502,19 @@ export const createStagingSlice: StateCreator<
         if (activeConflictedPath !== filePath || !conflictStages?.revision) {
           throw new Error("Reload the conflict before saving.");
         }
-        await commands.saveMergedResolution(
-          activeTabId,
-          filePath,
-          mergedContent,
-          conflictStages.revision,
-          { errorPrefix: "Failed to resolve conflict" },
-        );
-        if (!context.isCurrent()) return;
-
-        set({ conflictStages: null, activeConflictedPath: null });
-        await get().refreshStatus();
-        if (!context.isCurrent()) return;
+        try {
+          await commands.saveMergedResolution(
+            activeTabId,
+            filePath,
+            mergedContent,
+            conflictStages.revision,
+            { errorPrefix: "Failed to resolve conflict" },
+          );
+          if (context.isCurrent())
+            set({ conflictStages: null, activeConflictedPath: null });
+        } finally {
+          if (context.isCurrent()) await get().refreshStatus();
+        }
       },
     );
   },

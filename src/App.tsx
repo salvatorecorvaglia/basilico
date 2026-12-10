@@ -3,7 +3,6 @@
    Layout assembly with tab management
    ═══════════════════════════════════════════════════════ */
 
-import { listen } from "@tauri-apps/api/event";
 import React, { lazy, Suspense, useEffect } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { CommandPalette } from "./components/command-palette/CommandPalette";
@@ -91,6 +90,7 @@ import { NotificationToast } from "./components/layout/NotificationToast";
 import { PromptModal } from "./components/layout/PromptModal";
 import { UpdaterToast } from "./components/layout/UpdaterToast";
 import { useOpenRepositoryDialog } from "./hooks/use-open-repository-dialog";
+import { useRepositorySession } from "./hooks/use-repository-session";
 import { useUpdater } from "./hooks/use-updater";
 import { matchesShortcut } from "./lib/shortcuts";
 import { useRepoStore } from "./store/repo-store";
@@ -98,7 +98,6 @@ import { useUIStore } from "./store/ui-store";
 import "./App.css";
 import { reportError } from "./lib/git-error";
 import type { ActiveView } from "./lib/git-types";
-import { STORAGE_KEYS } from "./lib/persistence";
 
 interface ViewRouterProps {
   activeView: ActiveView;
@@ -199,21 +198,12 @@ function App() {
   // Check for updates (production only)
   useUpdater();
 
-  const {
-    tabs,
-    activeTabId,
-    loadSettings,
-    settings,
-    refreshAll,
-    loadRecentRepos,
-  } = useRepoStore(
+  const { tabs, activeTabId, settings, refreshAll } = useRepoStore(
     useShallow((s) => ({
       tabs: s.tabs,
       activeTabId: s.activeTabId,
-      loadSettings: s.loadSettings,
       settings: s.settings,
       refreshAll: s.refreshAll,
-      loadRecentRepos: s.loadRecentRepos,
     })),
   );
   const {
@@ -248,127 +238,7 @@ function App() {
     return () => query.removeEventListener("change", update);
   }, []);
 
-  // Load settings and restore tabs on mount
-  useEffect(() => {
-    const init = async () => {
-      // `loadSettings` rethrows, and runs silently so nothing surfaces a toast.
-      // Letting that reject would abandon the rest of startup — recent repos
-      // and saved tabs would never load, with no clue why — so failing to read
-      // settings degrades to defaults rather than stopping the sequence.
-      try {
-        await loadSettings();
-      } catch (e) {
-        console.error("Failed to load settings; continuing with defaults:", e);
-        useUIStore.getState().addNotification({
-          type: "warning",
-          message:
-            "Could not load your settings; using defaults for this session.",
-        });
-      }
-      loadRecentRepos();
-
-      const savedRepos = localStorage.getItem(STORAGE_KEYS.openRepos);
-      const savedActive = localStorage.getItem(STORAGE_KEYS.activeRepo);
-      if (savedRepos) {
-        try {
-          const parsed = JSON.parse(savedRepos);
-          if (Array.isArray(parsed)) {
-            const validPaths = parsed.filter(
-              (p): p is string => typeof p === "string" && p.trim().length > 0,
-            );
-            if (validPaths.length > 0) {
-              const { restoreRepositories } = useRepoStore.getState();
-              await restoreRepositories(validPaths, savedActive);
-            }
-          }
-        } catch (e) {
-          console.error("Failed to parse saved repositories:", e);
-        }
-      }
-    };
-    init().catch((e) => {
-      console.error("Startup initialisation failed:", e);
-      reportError(e, "Failed to restore your session");
-    });
-  }, [loadSettings, loadRecentRepos]);
-
-  useEffect(() => {
-    let active = true;
-    let unsubscribe: (() => void) | undefined;
-    listen<{ repoPath: string; degraded: boolean }>(
-      "repo:watcher-status",
-      ({ payload }) => {
-        if (!active) return;
-        useUIStore.setState((s) => ({
-          watcherDegraded: {
-            ...s.watcherDegraded,
-            [payload.repoPath]: payload.degraded,
-          },
-        }));
-      },
-    ).then((stop) => {
-      if (active) unsubscribe = stop;
-      else stop();
-    });
-    return () => {
-      active = false;
-      unsubscribe?.();
-    };
-  }, []);
-
-  // Listen to file system changes from Rust watcher
-  useEffect(() => {
-    let active = true;
-    let unsubscribe: (() => void) | undefined;
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    // Sticky across the debounce window: if any event in the burst moved a
-    // ref, the refresh that finally runs must reload the log.
-    let pendingRefsChanged = false;
-    let pendingGeneration: number | undefined;
-
-    const setupListener = async () => {
-      const unsub = await listen<{ repoPath: string; refsChanged?: boolean }>(
-        "repo:changed",
-        (event) => {
-          if (!active) return;
-          const { activeTabId: currentActive, refreshGeneration } =
-            useRepoStore.getState();
-          if (currentActive === event.payload.repoPath) {
-            if (pendingGeneration !== refreshGeneration) {
-              pendingRefsChanged = false;
-              pendingGeneration = refreshGeneration;
-            }
-            pendingRefsChanged ||= event.payload.refsChanged === true;
-            // Debounce watcher refreshes on the frontend
-            if (timeoutId) {
-              clearTimeout(timeoutId);
-            }
-            timeoutId = setTimeout(() => {
-              const refsChanged = pendingRefsChanged;
-              pendingRefsChanged = false;
-              const state = useRepoStore.getState();
-              if (state.refreshGeneration === refreshGeneration) {
-                void state.refreshOnFileSystemChange(refsChanged);
-              }
-            }, 300);
-          }
-        },
-      );
-      if (!active) {
-        unsub();
-      } else {
-        unsubscribe = unsub;
-      }
-    };
-
-    setupListener();
-
-    return () => {
-      active = false;
-      if (unsubscribe) unsubscribe();
-      if (timeoutId) clearTimeout(timeoutId);
-    };
-  }, []);
+  useRepositorySession();
 
   // Open repository via file dialog (the Cmd/Ctrl+O shortcut)
   const handleOpenRepo = useOpenRepositoryDialog();

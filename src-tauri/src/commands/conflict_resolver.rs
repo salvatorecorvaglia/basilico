@@ -94,9 +94,23 @@ pub struct MergePreview {
     pub revision: String,
 }
 
-fn merge_revision(stages: &ConflictStages, current: &[u8]) -> Result<String, AppError> {
+fn merge_revision(
+    repo: &Repository,
+    file: &str,
+    stages: &ConflictStages,
+    current: &[u8],
+) -> Result<String, AppError> {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
+    let index = repo.index()?;
+    let normalized = normalize_git_path(file);
+    for stage in 1..=3 {
+        if let Some(entry) = index.get_path(Path::new(&normalized), stage) {
+            hash.update([stage as u8]);
+            hash.update(entry.id.as_bytes());
+            hash.update(entry.mode.to_le_bytes());
+        }
+    }
     hash.update(serde_json::to_vec(stages)?);
     hash.update(current);
     use base64::Engine;
@@ -122,6 +136,11 @@ fn read_merge_preview(repo: &Repository, file_path: &str) -> Result<MergePreview
         .workdir()
         .ok_or_else(|| AppError::invalid_state("Repository has no working directory"))?;
     let path = crate::git::utils::validate_path_no_symlink(root, Path::new(file_path))?;
+    if !fs::metadata(&path)?.is_file() {
+        return Err(AppError::invalid_state(
+            "The working path is not a regular file.",
+        ));
+    }
     let bytes = crate::git::content_limits::read_file(&path)?.ok_or_else(|| {
         AppError::invalid_state("The working file is too large for the merge editor.")
     })?;
@@ -130,7 +149,7 @@ fn read_merge_preview(repo: &Repository, file_path: &str) -> Result<MergePreview
             "The working file cannot be edited as text.",
         ));
     }
-    let revision = merge_revision(&stages, &bytes)?;
+    let revision = merge_revision(repo, file_path, &stages, &bytes)?;
     let working_content = String::from_utf8(bytes)
         .map_err(|_| AppError::invalid_state("The working file cannot be edited as text."))?;
     Ok(MergePreview {
@@ -200,6 +219,11 @@ async fn save_resolution(
             ));
         }
         let metadata = fs::metadata(&validated_full_path)?;
+        if !metadata.is_file() {
+            return Err(AppError::invalid_state(
+                "The working path is not a regular file.",
+            ));
+        }
         if metadata.len() > crate::commands::diff::MAX_EDITOR_BYTES as u64 {
             return Err(AppError::invalid_state(
                 "The working file is too large for the merge editor.",
@@ -215,7 +239,7 @@ async fn save_resolution(
             ));
         }
         if let Some(expected) = revision {
-            if merge_revision(&stages, &current)? != expected {
+            if merge_revision(&repo, &file_path, &stages, &current)? != expected {
                 return Err(AppError::invalid_state(
                     "The conflict changed. Reload it before saving.",
                 ));
@@ -524,6 +548,11 @@ pub async fn launch_external_merge_tool<R: tauri::Runtime>(
         }
         let merged_path =
             crate::git::utils::validate_path_no_symlink(&temp_dir, Path::new(&merged_name))?;
+        if !fs::metadata(&merged_path)?.is_file() {
+            return Err(AppError::invalid_state(
+                "The merge result is not a regular file.",
+            ));
+        }
         let bytes = crate::git::content_limits::read_file(&merged_path)?
             .ok_or_else(|| AppError::invalid_state("The merge result exceeds the editor limit."))?;
         let merged_text = String::from_utf8(bytes)

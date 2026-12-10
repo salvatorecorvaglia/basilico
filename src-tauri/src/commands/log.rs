@@ -17,6 +17,14 @@ pub async fn get_log_fingerprint(
     .await?
 }
 
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogCursor {
+    #[serde(default)]
+    skip: usize,
+    expected_fingerprint: Option<String>,
+}
+
 #[tauri::command]
 pub async fn get_log<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -25,8 +33,7 @@ pub async fn get_log<R: tauri::Runtime>(
     first_parent: Option<bool>,
     hide_remotes: Option<bool>,
     path_filter: Option<String>,
-    skip: Option<usize>,
-    expected_fingerprint: Option<String>,
+    cursor: Option<LogCursor>,
 ) -> Result<Vec<graph::GraphCommit>, AppError> {
     crate::state::ensure_open_repo(&path)?;
     tokio::task::spawn_blocking(move || {
@@ -34,8 +41,9 @@ pub async fn get_log<R: tauri::Runtime>(
         let fp = first_parent.unwrap_or(false);
         let hr = hide_remotes.unwrap_or(false);
         let state = app.state::<AppState>();
+        let cursor = cursor.unwrap_or_default();
         let check_fingerprint = || -> Result<(), AppError> {
-            if let Some(expected) = &expected_fingerprint {
+            if let Some(expected) = &cursor.expected_fingerprint {
                 if graph::graph_fingerprint(&path, hr)? != *expected {
                     return Err(AppError::invalid_state(
                         "Repository history changed. Refresh and retry.",
@@ -47,7 +55,7 @@ pub async fn get_log<R: tauri::Runtime>(
         check_fingerprint()?;
         let page = graph::build_graph_page_cached(
             &path,
-            skip.unwrap_or(0),
+            cursor.skip,
             max,
             fp,
             hr,

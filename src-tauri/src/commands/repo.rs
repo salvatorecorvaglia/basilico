@@ -156,8 +156,9 @@ pub async fn open_external_tool(path: String, tool: String) -> Result<(), AppErr
                         return Ok(());
                     }
 
-                    let mut c = crate::commands::new_command("cmd");
-                    c.current_dir(&path);
+                    use std::os::windows::process::CommandExt;
+                    let mut c = std::process::Command::new("cmd.exe");
+                    c.arg("/D").current_dir(&path).creation_flags(0x00000010);
                     return c.spawn().map(|mut child| {
                         std::thread::spawn(move || { let _ = child.wait(); });
                     }).map_err(Into::into);

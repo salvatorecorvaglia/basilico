@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { conflictSideLabels } from "../../lib/repo-state";
 import * as commands from "../../lib/tauri-commands";
 import { useDarkMode } from "../../lib/use-dark-mode";
 import { getLanguageFromPath } from "../../lib/utils";
@@ -20,12 +21,15 @@ import {
   hasConflictMarkers,
   parseConflictBlocks,
 } from "../../lib/conflict-blocks";
-import { reportError } from "../../lib/git-error";
+import { GitCommandError, reportError } from "../../lib/git-error";
 // Registers the bundled Monaco + workers; keeps it off the startup chunk.
 import { disposeModelsOnUnmount } from "../../lib/monaco-setup";
 
 export function MergeEditor() {
   const isDark = useDarkMode();
+  const sides = conflictSideLabels(
+    useRepoStore((state) => state.status?.state),
+  );
   const {
     activeConflictedPath,
     conflictStages,
@@ -57,6 +61,8 @@ export function MergeEditor() {
   const [mergedValue, setMergedValue] = useState<string>("");
   const [oursValue, setOursValue] = useState<string>("");
   const [theirsValue, setTheirsValue] = useState<string>("");
+  const [needsReload, setNeedsReload] = useState(false);
+  const [reloadGeneration, setReloadGeneration] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeBlockIndex, setActiveBlockIndex] = useState<number>(0);
@@ -72,10 +78,14 @@ export function MergeEditor() {
     let cancelled = false;
     setLoading(true);
     setLoadFailed(false);
-    const fetchStages = async () => {
+    setNeedsReload(false);
+    const fetchStages = async (generation: number) => {
       try {
         const preview = await loadConflictStages(activeConflictedPath);
-        if (!cancelled && preview) setMergedValue(preview.workingContent);
+        if (!cancelled && preview) {
+          if (generation > 0) setActiveBlockIndex(0);
+          setMergedValue(preview.workingContent);
+        }
       } catch (err) {
         if (cancelled) return;
         setLoadFailed(true);
@@ -86,11 +96,17 @@ export function MergeEditor() {
       }
     };
 
-    fetchStages();
+    void fetchStages(reloadGeneration);
     return () => {
       cancelled = true;
     };
-  }, [activeTabId, activeConflictedPath, loadConflictStages, setActiveView]);
+  }, [
+    activeTabId,
+    activeConflictedPath,
+    loadConflictStages,
+    setActiveView,
+    reloadGeneration,
+  ]);
 
   // Sync ours and theirs from store
   useEffect(() => {
@@ -158,6 +174,12 @@ export function MergeEditor() {
       });
       setActiveView("staging");
     } catch (err) {
+      if (
+        err instanceof GitCommandError &&
+        err.rawMessage.startsWith("The conflict changed.")
+      ) {
+        setNeedsReload(true);
+      }
       reportError(err, "Failed to save resolution");
     }
   };
@@ -259,11 +281,20 @@ export function MergeEditor() {
           >
             <X size={14} /> Cancel
           </button>
+          {needsReload && (
+            <button
+              type="button"
+              className="merge-btn merge-btn-outline"
+              onClick={() => setReloadGeneration((value) => value + 1)}
+            >
+              Reload conflict
+            </button>
+          )}
           <button
             type="button"
             className="merge-btn"
             onClick={handleSave}
-            disabled={loading || loadFailed || unresolved}
+            disabled={loading || loadFailed || unresolved || needsReload}
           >
             <CheckSquare size={14} /> Save Resolution
           </button>
@@ -281,7 +312,7 @@ export function MergeEditor() {
           {/* Top Panel: Side-by-Side Ours vs Theirs */}
           <div className="merge-stages-group">
             <div className="merge-stage-panel ours">
-              <div className="merge-panel-title">Ours (Local Changes)</div>
+              <div className="merge-panel-title">{sides.ours}</div>
               <div className="merge-panel-editor-container">
                 <Editor
                   onMount={disposeModelsOnUnmount}
@@ -304,7 +335,7 @@ export function MergeEditor() {
             </div>
 
             <div className="merge-stage-panel theirs">
-              <div className="merge-panel-title">Theirs (Incoming Changes)</div>
+              <div className="merge-panel-title">{sides.theirs}</div>
               <div className="merge-panel-editor-container">
                 <Editor
                   onMount={disposeModelsOnUnmount}

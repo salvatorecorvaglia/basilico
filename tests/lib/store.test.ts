@@ -361,7 +361,7 @@ describe("repo store — commit pagination", () => {
       "d",
     ]);
     const call = invokeMock.mock.calls.find((c) => c[0] === "get_log");
-    expect(call?.[1]).toMatchObject({ skip: 2, maxCommits: 2 });
+    expect(call?.[1]).toMatchObject({ cursor: { skip: 2 }, maxCommits: 2 });
   });
 
   it("stops paging once a short page comes back", async () => {

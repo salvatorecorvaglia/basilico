@@ -206,7 +206,21 @@ async function submitCommit(label) {
 async function palette() {
   // Style reads flush layout even when an unfocused WKWebView throttles RAF.
   return evaluate(
-    "return {scheme: getComputedStyle(document.documentElement).colorScheme, preference: document.documentElement.getAttribute('data-color-scheme'), background: getComputedStyle(document.querySelector('.blame-view')).backgroundColor, color: getComputedStyle(document.querySelector('.blame-view')).color, supports: CSS.supports('color', 'light-dark(white, black)'), scale: window.devicePixelRatio}",
+    `const surface = selector => {
+      const style = getComputedStyle(document.querySelector(selector));
+      return [style.backgroundColor, style.color].join(" ");
+    };
+    return {
+      scheme: getComputedStyle(document.documentElement).colorScheme,
+      preference: document.documentElement.getAttribute("data-color-scheme"),
+      background: getComputedStyle(document.querySelector(".blame-view")).backgroundColor,
+      color: getComputedStyle(document.querySelector(".blame-view")).color,
+      editorAction: surface(".blame-btn-editor"),
+      lineNumbers: surface(".blame-line-number"),
+      toolbarAction: surface(".toolbar-left button"),
+      supports: CSS.supports("color", "light-dark(white, black)"),
+      scale: window.devicePixelRatio
+    };`,
   );
 }
 
@@ -232,6 +246,8 @@ for (const name of ["SIGINT", "SIGTERM"])
 try {
   const a = repository("repo-a"),
     b = repository("repo-b");
+  const launchStarted = performance.now();
+  const timings = {};
   driver = spawn(
     embedded ? binary : "tauri-driver",
     embedded
@@ -276,6 +292,8 @@ try {
   await until("Tauri IPC bridge", () =>
     evaluate("return !!window.__TAURI_INTERNALS__?.invoke"),
   );
+  timings.launchToIpcMs = Math.round(performance.now() - launchStarted);
+  const restoreStarted = performance.now();
   await evaluate(
     "localStorage.setItem('basilico-open-repos', JSON.stringify(arguments[0])); localStorage.setItem('basilico-active-repo', arguments[0][0]); localStorage.setItem('basilico-color-scheme', 'light');",
     [[a, b]],
@@ -289,12 +307,15 @@ try {
   );
 
   // Switch tabs through the visible UI, then verify the corresponding history.
+  timings.restoreHistoryMs = Math.round(performance.now() - restoreStarted);
+  const tabSwitchStarted = performance.now();
   await click('[role="tab"][aria-label="repo-b"]');
   await until("repository B history", () =>
     evaluate(
       "return document.body.textContent.includes('Native fixture repo-b')",
     ),
   );
+  timings.firstTabSwitchMs = Math.round(performance.now() - tabSwitchStarted);
   await click('[role="tab"][aria-label="repo-a"]');
   await element('[role="tab"][aria-label="repo-a"][aria-selected="true"]');
   await click('[aria-label="Search repository"]');
@@ -338,6 +359,9 @@ try {
       rendered.preference === "dark" &&
       rendered.background !== lightPalette.background &&
       rendered.color !== lightPalette.color &&
+      rendered.editorAction !== lightPalette.editorAction &&
+      rendered.lineNumbers !== lightPalette.lineNumbers &&
+      rendered.toolbarAction !== lightPalette.toolbarAction &&
       rendered
     );
   });
@@ -366,6 +390,7 @@ try {
   ).join("\n")}\n`;
   writeFileSync(join(a, "partial.txt"), partial);
   await click(".toolbar-segment-btn:nth-child(2)");
+  const editorStarted = performance.now();
   await click(
     "//div[contains(@class,'staging-file-row')][.//span[@class='file-name' and text()='partial.txt']]",
     "xpath",
@@ -374,6 +399,7 @@ try {
   await until("bundled Monaco editor worker started", () =>
     evaluate("return window.__nativeWorkerChecks.created > 0"),
   );
+  timings.firstEditorMs = Math.round(performance.now() - editorStarted);
   await screenshot("native-monaco");
   await click(".diff-control-btn:nth-child(2)");
   await until("two separate hunks", () =>
@@ -433,8 +459,16 @@ try {
         const r = document.querySelector(selector).getBoundingClientRect();
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
       };
+    const hit = selector => {
+      const element = document.querySelector(selector);
+      if (!element) return false;
+      const bounds = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(
+        (bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2));
+    };
     return { left: rect('.toolbar-left'), center: rect('.toolbar-center'),
-      right: rect('.toolbar-right'), commit: rect('.commit-submit-btn'), width: innerWidth, height: innerHeight };
+      right: rect('.toolbar-right'), commit: rect('.commit-submit-btn'), width: innerWidth, height: innerHeight,
+      commitHit: hit('.commit-submit-btn'), navigationHit: hit('.compact-repository-sidebar summary') };
   `);
       assert.ok(
         layout.width > 0 &&
@@ -458,6 +492,11 @@ try {
           layout.commit.right <= layout.width &&
           layout.commit.bottom <= layout.height,
         "Commit action must remain inside the minimum-size viewport",
+      );
+      assert.ok(layout.commitHit, "Commit button must receive pointer hits");
+      assert.ok(
+        layout.navigationHit,
+        "Compact repository navigation must receive pointer hits",
       );
       return true;
     });
@@ -497,6 +536,21 @@ try {
       "return document.body.textContent.includes('External watcher marker')",
     ),
   );
+  const head = git(a, "rev-parse", "HEAD");
+  const reflog = await invoke("get_reflog", {
+    repoPath: a,
+    refName: "HEAD",
+    maxCount: 2,
+  });
+  assert.equal(reflog[0].expectedHeadOid, head);
+  const preview = await invoke("preview_rebase", {
+    repoPath: a,
+    upstream: "HEAD~1",
+  });
+  assert.equal(preview.revision.headOid, head);
+  assert.equal(preview.revision.upstreamOid, git(a, "rev-parse", "HEAD~1"));
+  assert.equal(preview.items[0].oid, head);
+  writeFileSync(join(output, "timings.json"), JSON.stringify(timings, null, 2));
   await screenshot("watcher-history");
   console.log(
     "Native desktop smoke passed: tab restoration, search, blame navigation/virtualization, both schemes, Monaco worker, partial staging, GUI commit/amend, selective commit, minimum-size layout, watcher refresh.",

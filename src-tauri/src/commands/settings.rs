@@ -372,6 +372,8 @@ pub async fn generate_ssh_key(
     passphrase: Option<String>,
 ) -> Result<String, AppError> {
     tokio::task::spawn_blocking(move || {
+        static KEY_GENERATION: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        let _guard = KEY_GENERATION.lock();
         // Sanitize comment to prevent argument injection
         let sanitized_comment: String = comment
             .chars()
@@ -405,45 +407,77 @@ pub async fn generate_ssh_key(
             });
         }
 
-        let key_path_str = key_path
-            .to_str()
-            .ok_or_else(|| AppError::settings("Invalid UTF-8 in key path"))?;
-
-        // The key used to be generated with an empty passphrase, always. A
-        // passphrase is now optional. `ssh-keygen` takes one non-interactively
-        // only as an argument, so it is visible in the process list for the
-        // moment the command runs — still far better than an unencrypted key
-        // on disk. An encrypted key is used through ssh-agent (see
-        // `credentials::make_callbacks`), so the UI tells the user to `ssh-add`.
-        let passphrase = passphrase.unwrap_or_default();
-        let output = crate::commands::new_command("ssh-keygen")
-            .args([
-                "-t",
-                "ed25519",
-                "-C",
-                &sanitized_comment,
-                "-f",
-                key_path_str,
-                "-N",
-                &passphrase,
-            ])
-            .output()
-            .map_err(|e| AppError::command(format!("Failed to run ssh-keygen: {}", e)))?;
-
-        if !output.status.success() {
-            return Err(AppError::command(String::from_utf8_lossy(&output.stderr)));
+        let passphrase = passphrase.map(zeroize::Zeroizing::new);
+        let (private_key, public_key) = generate_ed25519_key(
+            &sanitized_comment,
+            passphrase.as_ref().map(|value| value.as_str()),
+        )?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
-
-        // Read and return the public key
-        let pub_path = ssh_dir.join("id_basilico.pub");
-        fs::read_to_string(&pub_path).map_err(|e| {
-            AppError::settings(format!(
-                "Generated key but failed to read public key: {}",
-                e
-            ))
-        })
+        let mut file = options.open(&key_path)?;
+        use std::io::Write;
+        let result = file.write_all(&private_key).and_then(|_| file.sync_all());
+        drop(file);
+        if let Err(error) =
+            result.and_then(|_| write_private_file(&ssh_dir.join("id_basilico.pub"), &public_key))
+        {
+            let _ = fs::remove_file(&key_path);
+            return Err(error.into());
+        }
+        Ok(public_key)
     })
     .await?
+}
+
+fn generate_ed25519_key(
+    comment: &str,
+    passphrase: Option<&str>,
+) -> Result<(zeroize::Zeroizing<Vec<u8>>, String), AppError> {
+    let password = passphrase.unwrap_or_default().as_bytes();
+    if password.len() > 1023
+        || password
+            .iter()
+            .any(|byte| matches!(byte, 0 | b'\r' | b'\n'))
+    {
+        return Err(AppError::invalid_state(
+            "Enter a passphrase under 1024 bytes without line breaks.",
+        ));
+    }
+
+    let mut scratch = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        scratch.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let directory = scratch.prefix("basilico-ssh-").tempdir()?;
+    let key = directory.path().join("key");
+    let mut command = crate::commands::new_command("ssh-keygen");
+    command
+        .args(["-q", "-t", "ed25519", "-C", comment, "-f"])
+        .arg(&key);
+    let mut input = Vec::with_capacity((password.len() + 1) * 2);
+    for _ in 0..2 {
+        input.extend_from_slice(password);
+        input.push(b'\n');
+    }
+    let output = crate::commands::command_output_with_input(
+        command,
+        input,
+        std::time::Duration::from_secs(30),
+    )?;
+    if !output.status.success() {
+        return Err(AppError::command("ssh-keygen could not create the key."));
+    }
+    Ok((
+        zeroize::Zeroizing::new(fs::read(key)?),
+        fs::read_to_string(directory.path().join("key.pub"))?,
+    ))
 }
 
 #[tauri::command]
@@ -471,4 +505,21 @@ pub async fn list_ssh_keys() -> Result<Vec<String>, AppError> {
         Ok(found_keys)
     })
     .await?
+}
+
+#[cfg(test)]
+mod ssh_key_tests {
+    use super::*;
+
+    #[test]
+    fn generates_unencrypted_and_encrypted_openssh_keys() {
+        for password in [None, Some("fixture-test-passphrase")] {
+            let (private, public) = generate_ed25519_key("test@example.invalid", password).unwrap();
+            assert!(std::str::from_utf8(&private)
+                .unwrap()
+                .starts_with("-----BEGIN OPENSSH PRIVATE KEY-----"));
+            assert!(public.starts_with("ssh-ed25519 "));
+            assert!(public.trim_end().ends_with("test@example.invalid"));
+        }
+    }
 }

@@ -63,16 +63,13 @@ describe("StatusBar — GitHub CI status opt-in", () => {
       await new Promise((r) => setTimeout(r, 10));
     });
     expect(fetch).not.toHaveBeenCalled();
+    expect(
+      invokeMock.mock.calls.some(([cmd]) => cmd === "github_ci_status"),
+    ).toBe(false);
   });
 
-  it("calls the GitHub API, with the stored PAT as bearer auth, once enabled", async () => {
-    // The token is never part of the settings the UI holds; it is fetched
-    // from the keychain-backed command only for this request.
-    invokeMock.mockImplementation((cmd: string) =>
-      cmd === "get_github_pat"
-        ? Promise.resolve("abc123")
-        : Promise.resolve(undefined),
-    );
+  it("requests CI status through native IPC when enabled", async () => {
+    invokeMock.mockResolvedValue({ status: "unknown" });
     useRepoStore.setState({
       settings: {
         theme: "sage-green",
@@ -84,19 +81,16 @@ describe("StatusBar — GitHub CI status opt-in", () => {
         hasGithubPat: true,
       },
     });
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ workflow_runs: [] }),
-    } as Response);
-
     render(<StatusBar />);
 
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    const [url, opts] = vi.mocked(fetch).mock.calls[0];
-    expect(String(url)).toContain("api.github.com");
-    expect(String(url)).toContain("owner/repo");
-    const headers = (opts?.headers ?? {}) as Record<string, string>;
-    expect(headers.Authorization).toBe("Bearer abc123");
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("github_ci_status", {
+        owner: "owner",
+        repo: "repo",
+        branch: "main",
+      }),
+    );
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

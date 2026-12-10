@@ -4,7 +4,7 @@ Inspection and state restoration via git reflog
 ═══════════════════════════════════════════════════════ */
 
 use crate::error::AppError;
-use git2::{Repository, ResetType};
+use git2::Repository;
 use serde::Serialize;
 
 #[derive(Debug, Serialize, Clone)]
@@ -66,12 +66,7 @@ pub async fn restore_reflog_entry(
     mode: String,
     expected_head_oid: String,
 ) -> Result<(), AppError> {
-    crate::state::ensure_open_repo(&repo_path)?;
-    tokio::task::spawn_blocking(move || {
-        let mutation = crate::state::repository_mutation_lock(&repo_path);
-        let _mutation_guard = mutation.lock();
-        crate::state::ensure_open_repo(&repo_path)?;
-        let repo = Repository::open(&repo_path)?;
+    crate::state::with_repository_mutation(repo_path, move |repo| {
         let expected = git2::Oid::from_str(&expected_head_oid)?;
         if repo.head()?.target() != Some(expected) {
             return Err(AppError::invalid_state(
@@ -82,19 +77,7 @@ pub async fn restore_reflog_entry(
             .map_err(|e| AppError::invalid_state(format!("Invalid commit OID: {}", e)))?;
         let commit = repo.find_commit(target_oid)?;
 
-        let reset_type = match mode.to_lowercase().as_str() {
-            "soft" => ResetType::Soft,
-            "mixed" => ResetType::Mixed,
-            "hard" => ResetType::Hard,
-            _ => {
-                return Err(AppError::invalid_state(
-                    "Invalid reset mode. Must be 'soft', 'mixed', or 'hard'",
-                ))
-            }
-        };
-
-        repo.reset(commit.as_object(), reset_type, None)?;
-        Ok(())
+        super::commit::reset_commit(repo, &commit, &mode.to_ascii_lowercase())
     })
-    .await?
+    .await
 }

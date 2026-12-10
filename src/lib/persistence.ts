@@ -24,3 +24,21 @@ export const STORAGE_KEYS = {
 } as const;
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];
+
+export function readPreference(key: StorageKey): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch (error) {
+    console.warn("Could not read preference", key, error);
+    return null;
+  }
+}
+
+export function writePreference(key: StorageKey, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch (error) {
+    console.warn("Could not save preference", key, error);
+  }
+}

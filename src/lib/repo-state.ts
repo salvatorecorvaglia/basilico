@@ -30,3 +30,10 @@ export function describeRepoState(
   if (!state || state === "Clean") return null;
   return LABELS[state] ?? state;
 }
+
+/** Git stage labels depend on whether commits are being replayed. */
+export function conflictSideLabels(state: string | null | undefined) {
+  return describeRepoState(state) === "Rebasing"
+    ? { ours: "Ours (onto branch)", theirs: "Theirs (commit being replayed)" }
+    : { ours: "Ours (current branch)", theirs: "Theirs (incoming changes)" };
+}

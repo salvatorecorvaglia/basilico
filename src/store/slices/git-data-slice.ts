@@ -77,6 +77,8 @@ async function fetchLogIfChanged(
       hideRemoteBranches,
       pathFilter,
       { silent: true },
+      undefined,
+      fingerprint ?? undefined,
     );
     return { commits, key };
   } finally {
@@ -474,19 +476,18 @@ export const createGitDataSlice: StateCreator<
     if (!activeTabId) return;
 
     const statusTicket = beginRequest(get, "status");
-    const refsTicket = beginRequest(get, "refs");
+    const refsTicket = refsChanged ? beginRequest(get, "refs") : null;
     const logTicket = refsChanged ? beginRequest(get, "log") : null;
     const finishRefresh = beginRefresh(get, set);
     try {
-      // A plain file save refreshes status, branches and tags only: the commit
-      // log is expensive (500 commits + graph layout) and a save does not
-      // change it. When a ref moved — a commit, checkout or fetch made from a
-      // terminal or an IDE — the log is stale too; without reloading it the
-      // sidebar showed the new branch tip while the graph never included it.
+      // Worktree-only changes affect status and the open diff. Git metadata
+      // changes can also invalidate branch tracking, tags and the graph.
       const [status, branches, tags, log] = await Promise.all([
         commands.getStatus(activeTabId, { silent: true }),
-        commands.listBranches(activeTabId, { silent: true }),
-        commands.listTags(activeTabId, { silent: true }),
+        refsChanged
+          ? commands.listBranches(activeTabId, { silent: true })
+          : null,
+        refsChanged ? commands.listTags(activeTabId, { silent: true }) : null,
         refsChanged
           ? fetchLogIfChanged(get, activeTabId, set)
           : Promise.resolve(null),
@@ -495,7 +496,7 @@ export const createGitDataSlice: StateCreator<
       if (get().refreshGeneration === refreshGeneration) {
         const update: Partial<RepoState> = {};
         if (statusTicket.isCurrent()) update.status = status;
-        if (refsTicket.isCurrent()) {
+        if (refsTicket?.isCurrent() && branches && tags) {
           update.branches = branches;
           update.tags = tags;
         }

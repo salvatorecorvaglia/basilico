@@ -434,7 +434,7 @@ pub fn is_significant_event(
     !is_ignored(path, repo_root, repo)
 }
 
-/// Whether an event inside a git directory means HEAD or a ref moved.
+/// Whether an event changes refs or repository configuration used by the sidebar.
 pub fn is_ref_change(path: &Path, git_dirs: &[PathBuf]) -> bool {
     git_dirs.iter().any(|dir| {
         let Ok(relative) = path.strip_prefix(dir) else {
@@ -443,6 +443,8 @@ pub fn is_ref_change(path: &Path, git_dirs: &[PathBuf]) -> bool {
         relative.starts_with("refs")
             || relative == Path::new("HEAD")
             || relative == Path::new("packed-refs")
+            || relative == Path::new("config")
+            || relative == Path::new("config.worktree")
     })
 }
 

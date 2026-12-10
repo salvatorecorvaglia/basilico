@@ -166,6 +166,44 @@ describe("MergeEditor", () => {
     },
   );
 
+  it("preserves the draft until a stale conflict is explicitly reloaded", async () => {
+    invokeMock.mockImplementation((name: string) => {
+      if (name === "save_merge_preview") {
+        return Promise.reject({
+          kind: "InvalidState",
+          message: "The conflict changed. Reload it before saving.",
+        });
+      }
+      return Promise.resolve({
+        base: null,
+        ours: "ours",
+        theirs: "theirs",
+        workingContent: MERGED_WITH_TWO_BLOCKS,
+        revision: "preview",
+      });
+    });
+
+    render(<MergeEditor />);
+    await screen.findByText(/Conflict 1 of 2/);
+    fireEvent.change(editableTextarea(), {
+      target: { value: "my resolution" },
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save Resolution" }),
+    );
+    const retry = await screen.findByRole("button", {
+      name: "Reload conflict",
+    });
+    expect(editableTextarea().value).toBe("my resolution");
+    expect(
+      screen.getByRole("button", { name: "Save Resolution" }),
+    ).toBeDisabled();
+
+    await userEvent.click(retry);
+    await screen.findByText(/Conflict 1 of 2/);
+    expect(editableTextarea().value).toBe(MERGED_WITH_TWO_BLOCKS);
+  });
+
   it("accepts diff3 ours without copying the ancestor and rejects partial markers", async () => {
     invokeMock.mockResolvedValue({
       base: "base",

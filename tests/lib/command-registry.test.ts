@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
  * The Rust command registry in `lib.rs` and the typed wrappers in
- * `tauri-commands.ts` have to agree, but nothing enforces it — a renamed or
+ * typed IPC modules have to agree, but nothing enforces it — a renamed or
  * removed command only fails at runtime, when the user clicks the button.
  * These tests compare the two lists so the mismatch surfaces at build time.
  */
@@ -30,10 +30,11 @@ function registeredRustCommands(): Set<string> {
 }
 
 function invokedCommands(): Set<string> {
-  const src = readFileSync(
-    join(ROOT, "src", "lib", "tauri-commands.ts"),
-    "utf8",
-  );
+  const directory = join(ROOT, "src", "lib", "ipc");
+  const src = readdirSync(directory)
+    .filter((name) => name.endsWith(".ts"))
+    .map((name) => readFileSync(join(directory, name), "utf8"))
+    .join("\n");
   const names = new Set<string>();
   // invokeCommand<T>("command_name", ...)
   for (const m of src.matchAll(/invokeCommand<[^>]*>\(\s*"([a-z0-9_]+)"/g)) {

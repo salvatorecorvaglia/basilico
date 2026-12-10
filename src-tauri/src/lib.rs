@@ -46,8 +46,6 @@ pub fn run() {
             commands::log::get_log,
             commands::log::get_log_fingerprint,
             // Diff commands
-            commands::diff::get_workdir_diff,
-            commands::diff::get_staged_diff,
             commands::diff::get_commit_diff,
             commands::diff::get_file_diff,
             commands::diff::get_file_content_pair,
@@ -98,7 +96,6 @@ pub fn run() {
             // Merge commands
             commands::merge::merge_branch,
             commands::merge::abort_merge,
-            commands::merge::get_conflicts,
             commands::merge::resolve_conflict,
             // Remote commands
             commands::remote::fetch,

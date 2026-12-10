@@ -528,6 +528,12 @@ impl LaneCacheKey {
     }
 }
 
+struct LaneCheckpoint {
+    position: usize,
+    last_oid: git2::Oid,
+    active_lanes: Vec<Option<git2::Oid>>,
+}
+
 /// Lane state carried across "load more" calls for one [`LaneCacheKey`].
 pub struct LaneCacheEntry {
     /// Sorted `refname\toid` pairs for every ref in scope (HEAD + every
@@ -547,9 +553,7 @@ pub struct LaneCacheEntry {
     /// what the client ultimately renders.
     topo: Vec<GraphCommit>,
     active_lanes: Vec<Option<git2::Oid>>,
-    /// How many entries of `topo`, from the start, already have a final
-    /// lane/edges assignment. Only the tail beyond this needs processing.
-    lanes_assigned: usize,
+    checkpoint: Option<LaneCheckpoint>,
 }
 
 pub type LaneCache = Mutex<HashMap<LaneCacheKey, LaneCacheEntry>>;
@@ -628,7 +632,7 @@ pub fn build_graph_page_cached(
                 fingerprint: fingerprint.clone(),
                 topo: Vec::new(),
                 active_lanes: Vec::new(),
-                lanes_assigned: 0,
+                checkpoint: None,
             },
         }
     };
@@ -653,7 +657,7 @@ pub fn build_graph_page_cached(
             fingerprint,
             topo: Vec::new(),
             active_lanes: Vec::new(),
-            lanes_assigned: 0,
+            checkpoint: None,
         };
         // Rebuild the walker from scratch since the previous one was consumed
         // partway through an invalid fast-forward.
@@ -661,8 +665,38 @@ pub fn build_graph_page_cached(
         walker = fresh;
     }
 
-    // Extend the cached prefix up to `budget` with newly-walked commits.
-    while entry.topo.len() < budget {
+    let keep_prefix = budget <= MAX_CACHED_COMMITS;
+    let mut position = entry.topo.len();
+    let mut active_lanes = entry.active_lanes.clone();
+    if let Some(checkpoint) = &entry.checkpoint {
+        if checkpoint.position > position && checkpoint.position <= skip {
+            let advance = checkpoint.position - position;
+            match walker.nth(advance - 1).transpose()? {
+                Some(oid) if oid == checkpoint.last_oid => {
+                    position = checkpoint.position;
+                    active_lanes.clone_from(&checkpoint.active_lanes);
+                }
+                _ => {
+                    entry.checkpoint = None;
+                    let (fresh, _) = new_graph_walk(&repo, first_parent, hide_remotes)?;
+                    walker = fresh;
+                    if position > 0 {
+                        walker.nth(position - 1).transpose()?;
+                    }
+                }
+            }
+        }
+    }
+    let mut last_oid = None;
+    let mut page: Vec<GraphCommit> = entry
+        .topo
+        .iter()
+        .skip(skip)
+        .take(max_commits)
+        .cloned()
+        .collect();
+    let odb = repo.odb()?;
+    while position < budget {
         let Some(oid_result) = walker.next() else {
             break;
         };
@@ -682,7 +716,7 @@ pub fn build_graph_page_cached(
         let author = commit.author();
         let committer = commit.committer();
 
-        entry.topo.push(GraphCommit {
+        let mut row = GraphCommit {
             short_oid: oid_str[..7.min(oid_str.len())].to_string(),
             oid: oid_str,
             message: commit
@@ -701,63 +735,47 @@ pub fn build_graph_page_cached(
             refs,
             lane: 0,
             edges: Vec::new(),
+        };
+        assign_lane(&mut row, &mut active_lanes, |parent_oid, is_first| {
+            (first_parent && !is_first) || !odb.exists(parent_oid)
         });
-    }
-
-    // Assign lanes only for the newly-appended tail; everything before it
-    // keeps the lane state already recorded in the cache.
-    //
-    // Unlike `compute_lanes`'s whole-history-known walked_oids check, a
-    // parent that hasn't been walked *yet* here might simply be on a page
-    // that hasn't loaded — not actually outside the walk. Treating it as a
-    // hard boundary would prematurely free its lane, so a later page's
-    // commit would land in a different lane than the edge drawn for it
-    // earlier promised, a visible discontinuity in the graph. Checking that
-    // the object exists at all (vs. having been walked already) avoids that:
-    // the lane stays reserved until the commit is actually reached, however
-    // many pages later that is. Under first_parent mode, a non-first parent
-    // is never walked at all (simplify_first_parent prunes it), so that one
-    // case is still a genuine, permanent boundary.
-    // An existence check is all that's needed: parsing the whole commit with
-    // `find_commit`, once per parent of every new commit, was wasted work.
-    let odb = repo.odb()?;
-    for commit in entry.topo[entry.lanes_assigned..].iter_mut() {
-        assign_lane(commit, &mut entry.active_lanes, |parent_oid, is_first| {
-            if first_parent && !is_first {
-                return true;
-            }
-            !odb.exists(parent_oid)
-        });
-    }
-    entry.lanes_assigned = entry.topo.len();
-
-    let result: Vec<GraphCommit> = entry
-        .topo
-        .iter()
-        .skip(skip)
-        .take(max_commits)
-        .cloned()
-        .collect();
-
-    // Keep the entry only while it is small enough to be worth holding. A
-    // session that has paged very deep would otherwise pin a second copy of
-    // the whole history for the lifetime of the tab.
-    if entry.topo.len() <= MAX_CACHED_COMMITS {
-        let mut cache = cache.lock();
-        if cache.len() >= MAX_CACHE_ENTRIES && !cache.contains_key(&key) {
-            // Evict the largest entry rather than an arbitrary one: it is the
-            // one actually holding the memory, and re-walking it is the cost
-            // this bound exists to trade against.
-            if let Some(victim) = cache
-                .iter()
-                .max_by_key(|(_, e)| e.topo.len())
-                .map(|(k, _)| k.clone())
-            {
-                cache.remove(&victim);
-            }
+        if position >= skip {
+            page.push(row.clone());
         }
-        cache.insert(key, entry);
+        if keep_prefix {
+            entry.topo.push(row);
+        }
+        position += 1;
+        last_oid = Some(oid);
     }
 
-    Ok(result)
+    if keep_prefix {
+        entry.active_lanes = active_lanes;
+    } else if let Some(last_oid) = last_oid {
+        if entry
+            .checkpoint
+            .as_ref()
+            .is_none_or(|checkpoint| position >= checkpoint.position)
+        {
+            entry.checkpoint = Some(LaneCheckpoint {
+                position,
+                last_oid,
+                active_lanes,
+            });
+        }
+    }
+
+    let mut cache = cache.lock();
+    if cache.len() >= MAX_CACHE_ENTRIES && !cache.contains_key(&key) {
+        if let Some(victim) = cache
+            .iter()
+            .max_by_key(|(_, entry)| entry.topo.len())
+            .map(|(key, _)| key.clone())
+        {
+            cache.remove(&victim);
+        }
+    }
+    cache.insert(key, entry);
+
+    Ok(page)
 }

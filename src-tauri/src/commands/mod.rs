@@ -172,6 +172,15 @@ pub fn wait_for_command_output(
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
+    #[cfg(windows)]
+    let job = WindowsJob::attach(&child);
+    let stop = |child: &mut std::process::Child| {
+        #[cfg(windows)]
+        if job.as_ref().is_some_and(WindowsJob::terminate) {
+            return;
+        }
+        stop_child(child);
+    };
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let oversized = Arc::new(AtomicBool::new(false));
@@ -206,7 +215,6 @@ pub fn wait_for_command_output(
     let mut status = None;
     let mut stdout = None;
     let mut stderr = None;
-    let mut stopped = None;
     loop {
         if stdout.is_none() {
             stdout = stdout_rx.try_recv().ok();
@@ -216,51 +224,42 @@ pub fn wait_for_command_output(
         }
         if status.is_none() {
             match child.try_wait() {
-                Ok(Some(value)) => status = Some(Ok(value)),
+                Ok(Some(value)) => status = Some(value),
                 Ok(None) => {}
                 Err(error) => {
-                    stop_child(&mut child);
+                    stop(&mut child);
                     let _ = child.wait();
-                    status = Some(Err(error));
-                    break;
+                    return Err(error.into());
                 }
             }
         }
-        if status.is_some() && stdout.is_some() && stderr.is_some() {
-            break;
-        }
-        if oversized.load(Ordering::SeqCst) {
-            stopped = Some("Command output exceeds the 16 MB display limit. Narrow the operation.");
+        let stopped = if oversized.load(Ordering::SeqCst) {
+            Some("Command output exceeds the 16 MB display limit. Narrow the operation.")
         } else if cancelled.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
-            stopped = Some("The operation was cancelled.");
-        } else if Instant::now() >= deadline {
-            stopped = Some("The command timed out. Check the repository state before retrying.");
-        }
-        if stopped.is_some() {
-            stop_child(&mut child);
-            if status.is_none() {
-                status = Some(child.wait());
-            }
+            Some("The operation was cancelled.")
+        } else if status.is_some() && stdout.is_some() && stderr.is_some() {
             break;
+        } else if Instant::now() >= deadline {
+            Some("The command timed out. Check the repository state before retrying.")
+        } else {
+            None
+        };
+        if let Some(message) = stopped {
+            stop(&mut child);
+            if status.is_none() {
+                let _ = child.wait();
+            }
+            // An independently detached descendant may still own a pipe.
+            return Err(crate::error::AppError::command(message));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    // On success leave properly detached hook/helper processes alone. On cancellation
-    // or timeout the process group has been stopped before its pipes are joined.
     stdout_worker
         .join()
         .map_err(|_| crate::error::AppError::command("Could not collect command output"))?;
     stderr_worker
         .join()
         .map_err(|_| crate::error::AppError::command("Could not collect command errors"))?;
-    if oversized.load(Ordering::SeqCst) {
-        return Err(crate::error::AppError::command(
-            "Command output exceeds the 16 MB display limit. Narrow the operation.",
-        ));
-    }
-    if let Some(message) = stopped {
-        return Err(crate::error::AppError::command(message));
-    }
     let stdout = stdout
         .or_else(|| stdout_rx.try_recv().ok())
         .ok_or_else(|| crate::error::AppError::command("Command output reader stopped"))??;
@@ -268,7 +267,7 @@ pub fn wait_for_command_output(
         .or_else(|| stderr_rx.try_recv().ok())
         .ok_or_else(|| crate::error::AppError::command("Command error reader stopped"))??;
     Ok(std::process::Output {
-        status: status.ok_or_else(|| crate::error::AppError::command("Command did not exit"))??,
+        status: status.ok_or_else(|| crate::error::AppError::command("Command did not exit"))?,
         stdout,
         stderr,
     })
@@ -287,21 +286,54 @@ pub fn command_output_with_input(
         .stderr(std::process::Stdio::piped())
         .spawn()?;
     let stdin = child.stdin.take();
+    let input = zeroize::Zeroizing::new(input);
     let writer = std::thread::spawn(move || -> std::io::Result<()> {
         if let Some(mut stdin) = stdin {
             stdin.write_all(&input)?;
         }
         Ok(())
     });
-    let result = wait_for_command_output(child, timeout, None);
+    let output = wait_for_command_output(child, timeout, None)?;
     let written = writer
         .join()
         .map_err(|_| crate::error::AppError::command("Command input writer stopped"))?;
-    let output = result?;
     if output.status.success() {
         written?;
     }
     Ok(output)
+}
+
+#[cfg(windows)]
+struct WindowsJob(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl WindowsJob {
+    fn attach(child: &std::process::Child) -> Option<Self> {
+        use std::{os::windows::io::AsRawHandle, ptr::null};
+        use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+
+        // Neither the job nor the child handle is inherited by a descendant.
+        let handle = unsafe { CreateJobObjectW(null(), null()) };
+        if handle.is_null() {
+            return None;
+        }
+        let job = Self(handle);
+        let assigned = unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle()) };
+        (assigned != 0).then_some(job)
+    }
+
+    fn terminate(&self) -> bool {
+        unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0, 1) != 0 }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for WindowsJob {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
 }
 
 fn stop_child(child: &mut std::process::Child) {

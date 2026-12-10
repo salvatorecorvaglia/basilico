@@ -385,35 +385,37 @@ pub async fn revert_abort(path: String) -> Result<(), AppError> {
 
 #[tauri::command]
 pub async fn reset_to_commit(path: String, oid: String, mode: String) -> Result<(), AppError> {
-    crate::state::ensure_open_repo(&path)?;
-    tokio::task::spawn_blocking(move || {
-        let mutation = crate::state::repository_mutation_lock(&path);
-        let _mutation_guard = mutation.lock();
-        crate::state::ensure_open_repo(&path)?;
-
-        let repo = Repository::open(&path)?;
+    crate::state::with_repository_mutation(path, move |repo| {
         // Peel rather than downcast: a tag or a ref resolves to a tag object,
         // which `as_commit` rejects outright.
         let commit = repo.revparse_single(&oid)?.peel_to_commit().map_err(|_| {
             AppError::invalid_state(format!("'{}' does not resolve to a commit", oid))
         })?;
 
-        let reset_type = match mode.as_str() {
-            "soft" => git2::ResetType::Soft,
-            "mixed" => git2::ResetType::Mixed,
-            "hard" => git2::ResetType::Hard,
-            _ => {
-                return Err(AppError::invalid_state(format!(
-                    "Invalid reset mode: {}",
-                    mode
-                )))
-            }
-        };
-
-        repo.reset(commit.as_object(), reset_type, None)?;
-        Ok(())
+        reset_commit(repo, &commit, &mode)
     })
-    .await?
+    .await
+}
+
+pub(super) fn reset_commit(
+    repo: &Repository,
+    commit: &git2::Commit<'_>,
+    mode: &str,
+) -> Result<(), AppError> {
+    let reset_type = match mode {
+        "soft" => git2::ResetType::Soft,
+        "mixed" => git2::ResetType::Mixed,
+        "hard" => git2::ResetType::Hard,
+        _ => {
+            return Err(AppError::invalid_state(format!(
+                "Invalid reset mode: {}",
+                mode
+            )))
+        }
+    };
+
+    repo.reset(commit.as_object(), reset_type, None)?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize, Clone)]

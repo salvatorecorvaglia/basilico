@@ -1,9 +1,15 @@
 import type { StateCreator } from "zustand";
 import type { RecentRepo, RepoInfo, RepoTab } from "../../lib/git-types";
-import { STORAGE_KEYS } from "../../lib/persistence";
+import {
+  readPreference,
+  STORAGE_KEYS,
+  writePreference,
+} from "../../lib/persistence";
 import * as commands from "../../lib/tauri-commands";
 import { beginLoading, resetRepoLoading } from "../store-helpers";
 import { PER_TAB_RESET_STATE, type RepoState } from "../types";
+
+import { useUIStore } from "../ui-store";
 
 export interface TabsSlice {
   tabs: RepoTab[];
@@ -28,6 +34,19 @@ export interface TabsSlice {
 function byPinnedThenRecent(a: RecentRepo, b: RecentRepo): number {
   if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
   return b.lastOpened - a.lastOpened;
+}
+
+function isRecentRepo(value: unknown): value is RecentRepo {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "path" in value &&
+    typeof value.path === "string" &&
+    "name" in value &&
+    typeof value.name === "string" &&
+    "lastOpened" in value &&
+    typeof value.lastOpened === "number"
+  );
 }
 
 /** Tracks in-flight openRepository calls to prevent duplicate concurrent opens */
@@ -91,6 +110,10 @@ function snapshotOf(state: RepoState): Partial<RepoState> {
   for (const key of Object.keys(PER_TAB_RESET_STATE)) {
     snapshot[key] = state[key as keyof RepoState];
   }
+  if (state.commits.length > 1_000) {
+    snapshot.commits = state.commits.slice(0, 1_000);
+    snapshot.hasMoreCommits = true;
+  }
   return snapshot as Partial<RepoState>;
 }
 
@@ -103,12 +126,17 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
   set,
   get,
 ) => {
+  let closedWhileRestoring: Set<string> | null = null;
+
   const addRepoToRecent = (info: RepoInfo) => {
-    const recentStr = localStorage.getItem(STORAGE_KEYS.recentRepos);
+    const recentStr = readPreference(STORAGE_KEYS.recentRepos);
     let currentRecents: RecentRepo[] = [];
     if (recentStr) {
       try {
-        currentRecents = JSON.parse(recentStr) as RecentRepo[];
+        const parsed = JSON.parse(recentStr);
+        if (Array.isArray(parsed)) {
+          currentRecents = parsed.filter(isRecentRepo);
+        }
       } catch (e) {
         console.error("Failed to parse recent repos:", e);
       }
@@ -131,7 +159,7 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
     nextRecents.sort(byPinnedThenRecent);
 
     set({ recentRepos: nextRecents });
-    localStorage.setItem(STORAGE_KEYS.recentRepos, JSON.stringify(nextRecents));
+    writePreference(STORAGE_KEYS.recentRepos, JSON.stringify(nextRecents));
   };
 
   return {
@@ -161,7 +189,7 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
         if (existingTab) {
           // Switch to existing tab
           set((state) => activateTab(state, tabId, { repoInfo: info }));
-          localStorage.setItem(STORAGE_KEYS.activeRepo, tabId);
+          writePreference(STORAGE_KEYS.activeRepo, tabId);
           await get().refreshAll();
         } else {
           // Create new tab
@@ -180,11 +208,11 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
             ),
           }));
 
-          localStorage.setItem(
+          writePreference(
             STORAGE_KEYS.openRepos,
             JSON.stringify(get().tabs.map((t) => t.path)),
           );
-          localStorage.setItem(STORAGE_KEYS.activeRepo, tabId);
+          writePreference(STORAGE_KEYS.activeRepo, tabId);
 
           // Load all data
           await get().refreshAll();
@@ -222,9 +250,16 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
     },
 
     closeTab: (tabId: string) => {
+      closedWhileRestoring?.add(tabId);
       const { tabs, activeTabId } = get();
       const filtered = tabs.filter((t) => t.id !== tabId);
       tabSnapshots.delete(tabId);
+      useUIStore.setState(({ watcherDegraded }) => {
+        if (!(tabId in watcherDegraded)) return {};
+        const next = { ...watcherDegraded };
+        delete next[tabId];
+        return { watcherDegraded: next };
+      });
 
       if (activeTabId === tabId) {
         const newActive =
@@ -243,14 +278,14 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
           refreshGeneration: get().refreshGeneration + 1,
         });
 
-        localStorage.setItem(
+        writePreference(
           STORAGE_KEYS.openRepos,
           JSON.stringify(filtered.map((t) => t.path)),
         );
         if (newActive) {
-          localStorage.setItem(STORAGE_KEYS.activeRepo, newActive);
+          writePreference(STORAGE_KEYS.activeRepo, newActive);
         } else {
-          localStorage.removeItem(STORAGE_KEYS.activeRepo);
+          writePreference(STORAGE_KEYS.activeRepo, null);
         }
 
         // If there's a new active tab, reload its data
@@ -264,7 +299,7 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
         }
       } else {
         set({ tabs: filtered });
-        localStorage.setItem(
+        writePreference(
           STORAGE_KEYS.openRepos,
           JSON.stringify(filtered.map((t) => t.path)),
         );
@@ -277,7 +312,7 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
     switchTab: (tabId: string) => {
       set((state) => activateTab(state, tabId));
 
-      localStorage.setItem(STORAGE_KEYS.activeRepo, tabId);
+      writePreference(STORAGE_KEYS.activeRepo, tabId);
 
       // Reload data for the new active tab
       // Surface errors to user instead of swallowing them silently
@@ -294,6 +329,8 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
 
       if (!paths || paths.length === 0) return;
 
+      const closed = new Set<string>();
+      closedWhileRestoring = closed;
       const finishLoading = beginLoading(get, set, "global");
 
       try {
@@ -318,6 +355,16 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
             return;
           }
           const info = result.value;
+          if (paths[index] === activePath) finalActiveTabId = info.path;
+          if (
+            closed.has(info.path) &&
+            !get().tabs.some((tab) => tab.id === info.path)
+          ) {
+            void commands
+              .closeRepo(info.path, { silent: true })
+              .catch(() => {});
+            return;
+          }
           if (infoByPath.has(info.path)) return;
 
           // Add to recent repositories
@@ -335,8 +382,8 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
         if (openedTabs.length === 0) {
           finishLoading();
           if (get().tabs.length === 0) {
-            localStorage.removeItem(STORAGE_KEYS.openRepos);
-            localStorage.removeItem(STORAGE_KEYS.activeRepo);
+            writePreference(STORAGE_KEYS.openRepos, null);
+            writePreference(STORAGE_KEYS.activeRepo, null);
           }
           return;
         }
@@ -394,7 +441,11 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
         set((state) => {
           // Recheck user intent after every restoration await, including info reads.
           finalTabs = [
-            ...openedTabs,
+            ...openedTabs.filter(
+              (tab) =>
+                !closed.has(tab.id) ||
+                state.tabs.some((current) => current.id === tab.id),
+            ),
             ...state.tabs.filter(
               (tab) => !openedTabs.some((opened) => opened.id === tab.id),
             ),
@@ -404,6 +455,9 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
             state.tabs.some((tab) => tab.id === state.activeTabId)
           )
             finalActiveTabId = state.activeTabId;
+          if (!finalTabs.some((tab) => tab.id === finalActiveTabId)) {
+            finalActiveTabId = finalTabs[0]?.id ?? null;
+          }
           finalTabs = finalTabs.map((tab) => ({
             ...tab,
             isActive: tab.id === finalActiveTabId,
@@ -422,12 +476,12 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
         });
 
         // Save the list of successfully opened tabs back to localStorage (cleaning up any invalid/missing ones)
-        localStorage.setItem(
+        writePreference(
           STORAGE_KEYS.openRepos,
           JSON.stringify(finalTabs.map((t) => t.path)),
         );
         if (finalActiveTabId) {
-          localStorage.setItem(STORAGE_KEYS.activeRepo, finalActiveTabId);
+          writePreference(STORAGE_KEYS.activeRepo, finalActiveTabId);
         }
 
         // Refresh all data
@@ -440,6 +494,7 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
           );
         }
       } finally {
+        closedWhileRestoring = null;
         finishLoading();
       }
     },
@@ -450,20 +505,23 @@ export const createTabsSlice: StateCreator<RepoState, [], [], TabsSlice> = (
       );
       updated.sort(byPinnedThenRecent);
       set({ recentRepos: updated });
-      localStorage.setItem(STORAGE_KEYS.recentRepos, JSON.stringify(updated));
+      writePreference(STORAGE_KEYS.recentRepos, JSON.stringify(updated));
     },
 
     removeRecentRepo: (path: string) => {
       const updated = get().recentRepos.filter((r) => r.path !== path);
       set({ recentRepos: updated });
-      localStorage.setItem(STORAGE_KEYS.recentRepos, JSON.stringify(updated));
+      writePreference(STORAGE_KEYS.recentRepos, JSON.stringify(updated));
     },
 
     loadRecentRepos: () => {
-      const recentStr = localStorage.getItem(STORAGE_KEYS.recentRepos);
+      const recentStr = readPreference(STORAGE_KEYS.recentRepos);
       if (recentStr) {
         try {
-          const recents = JSON.parse(recentStr) as RecentRepo[];
+          const parsed = JSON.parse(recentStr);
+          const recents = Array.isArray(parsed)
+            ? parsed.filter(isRecentRepo)
+            : [];
           recents.sort(byPinnedThenRecent);
           set({ recentRepos: recents });
         } catch (e) {

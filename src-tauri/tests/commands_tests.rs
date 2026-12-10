@@ -4995,3 +4995,60 @@ async fn merge_preview_rejects_an_external_edit() {
         .unwrap()
         .has_conflicts());
 }
+
+#[tokio::test]
+async fn stale_reflog_confirmation_preserves_new_head() {
+    let repo = TempRepo::new();
+    repo.write_file("file.txt", "before");
+    repo.commit("before");
+    let entries = get_reflog(repo.path_str().into(), None, None)
+        .await
+        .unwrap();
+    let entry = &entries[0];
+    repo.write_file("file.txt", "after");
+    repo.commit("after");
+    let current = repo.repo.head().unwrap().target();
+    let error = restore_reflog_entry(
+        repo.path_str().into(),
+        entry.new_oid.clone(),
+        "hard".into(),
+        entry.expected_head_oid.clone().unwrap(),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.message.contains("HEAD changed"));
+    assert_eq!(repo.repo.head().unwrap().target(), current);
+    assert_eq!(
+        std::fs::read_to_string(repo.path.join("file.txt")).unwrap(),
+        "after"
+    );
+}
+
+#[tokio::test]
+async fn stale_rebase_preview_preserves_new_head() {
+    use basilico_lib::commands::rebase::{preview_rebase, start_rebase_preview};
+
+    let repo = TempRepo::new();
+    repo.write_file("file.txt", "base");
+    repo.commit("base");
+    let upstream = repo.repo.head().unwrap().target().unwrap().to_string();
+    repo.write_file("file.txt", "preview");
+    repo.commit("preview");
+    let preview = preview_rebase(repo.path_str().into(), upstream.clone())
+        .await
+        .unwrap();
+    repo.write_file("file.txt", "new head");
+    repo.commit("new head");
+    let current = repo.repo.head().unwrap().target();
+    let error = start_rebase_preview(
+        repo.path_str().into(),
+        upstream,
+        preview.items,
+        preview.revision,
+    )
+    .await
+    .unwrap_err();
+    assert!(error.message.contains("HEAD or upstream changed"));
+    assert_eq!(repo.repo.head().unwrap().target(), current);
+    assert_eq!(repo.repo.state(), git2::RepositoryState::Clean);
+}

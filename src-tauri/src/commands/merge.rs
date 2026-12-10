@@ -55,7 +55,7 @@ pub async fn abort_merge(path: String) -> Result<(), AppError> {
     .await?
 }
 
-#[tauri::command]
+#[cfg(feature = "test-utils")]
 pub async fn get_conflicts(path: String) -> Result<Vec<String>, AppError> {
     crate::state::ensure_open_repo(&path)?;
     tokio::task::spawn_blocking(move || {

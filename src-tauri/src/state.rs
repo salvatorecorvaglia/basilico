@@ -111,3 +111,18 @@ pub fn repository_mutation_lock(path: &str) -> std::sync::Arc<Mutex<()>> {
     locks.insert(key, std::sync::Arc::downgrade(&lock));
     lock
 }
+
+/// Open a repository under the common Git-directory mutation lock.
+pub async fn with_repository_mutation<T: Send + 'static>(
+    path: String,
+    operation: impl FnOnce(&git2::Repository) -> Result<T, crate::error::AppError> + Send + 'static,
+) -> Result<T, crate::error::AppError> {
+    ensure_open_repo(&path)?;
+    tokio::task::spawn_blocking(move || {
+        let mutation = repository_mutation_lock(&path);
+        let _guard = mutation.lock();
+        ensure_open_repo(&path)?;
+        operation(&git2::Repository::open(&path)?)
+    })
+    .await?
+}
