@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
+
 const platforms = [
   "darwin-aarch64",
   "darwin-x86_64",
@@ -128,12 +129,13 @@ export function prepare({
         throw new Error(`Invalid artifact: ${file.name}`);
     }
   }
-  if (!manifests.every((m) => m.signed === true))
-    throw new Error("Every release platform requires a signed installer");
+  const signed = manifests.every((manifest) => manifest.signed === true);
+  if (!signed && !manifests.every((manifest) => manifest.signed === false))
+    throw new Error("Inconsistent updater signing across release platforms");
   const published = manifests.flatMap((m) => m.files.map((file) => file.name));
   if (new Set(published).size !== published.length)
     throw new Error("Colliding installer names");
-  if (manifests.every((m) => m.signed)) {
+  if (signed) {
     const feed = { version, notes, pub_date: date, platforms: {} };
     for (const manifest of manifests) {
       const file = updaterFile(manifest.platform, manifest.files);

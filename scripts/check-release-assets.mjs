@@ -28,7 +28,7 @@ function fixture(t) {
   };
 }
 
-test("rejects incomplete or unsigned release manifests", (t) => {
+test("prepares a complete unsigned release without an updater feed", (t) => {
   const { parent, output, prepare: publish } = fixture(t);
   for (const [platform, filename] of Object.entries(assets)) {
     const source = join(parent, filename);
@@ -44,7 +44,22 @@ test("rejects incomplete or unsigned release manifests", (t) => {
     if (platform === "darwin-aarch64")
       assert.throws(() => publish(output), /ENOENT/);
   }
-  assert.throws(() => publish(output), /requires a signed installer/);
+  const published = publish(output);
+  assert.equal(published.length, Object.keys(assets).length);
+  assert.throws(() => readFileSync(join(output, "latest.json")), /ENOENT/);
+  const checksums = readFileSync(join(output, "SHA256SUMS"), "utf8");
+  assert.deepEqual(
+    checksums
+      .trimEnd()
+      .split("\n")
+      .map((line) => line.slice(66)),
+    published,
+  );
+
+  const path = join(output, "manifest-windows-x86_64.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, JSON.stringify({ ...manifest, signed: true }));
+  assert.throws(() => publish(output), /Inconsistent updater signing/);
 });
 
 test("rejects missing signatures and changed artifacts", (t) => {

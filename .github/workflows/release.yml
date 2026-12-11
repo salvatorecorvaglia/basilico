@@ -64,7 +64,7 @@ jobs:
       - name: Verify build identities, checksums and updater signatures
         run: |
           node scripts/release-assets.mjs prepare
-      - name: Publish the verified installers and feed
+      - name: Publish verified release assets
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

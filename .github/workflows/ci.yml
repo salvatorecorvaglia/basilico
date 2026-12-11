@@ -311,10 +311,6 @@ jobs:
             echo 'Release installers require a version tag' >&2
             exit 1
           fi
-          if [[ "$RELEASE_BUILD" == true && -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
-            echo "Release installers require an updater signing key" >&2
-            exit 1
-          fi
           if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
             node -e 'const fs = require("node:fs"); const path = "src-tauri/tauri.conf.json"; const config = JSON.parse(fs.readFileSync(path)); config.bundle.createUpdaterArtifacts = false; config.plugins.updater.endpoints = []; fs.writeFileSync(path, JSON.stringify(config, null, 2));'
           fi
