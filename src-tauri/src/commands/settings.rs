@@ -374,7 +374,7 @@ pub async fn generate_ssh_key(
     tokio::task::spawn_blocking(move || {
         static KEY_GENERATION: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
         let _guard = KEY_GENERATION.lock();
-        // Sanitize comment to prevent argument injection
+        // Keep comments suitable for a single authorized_keys line.
         let sanitized_comment: String = comment
             .chars()
             .filter(|c| {
@@ -421,7 +421,9 @@ pub async fn generate_ssh_key(
         }
         let mut file = options.open(&key_path)?;
         use std::io::Write;
-        let result = file.write_all(&private_key).and_then(|_| file.sync_all());
+        let result = file
+            .write_all(private_key.as_bytes())
+            .and_then(|_| file.sync_all());
         drop(file);
         if let Err(error) =
             result.and_then(|_| write_private_file(&ssh_dir.join("id_basilico.pub"), &public_key))
@@ -437,7 +439,7 @@ pub async fn generate_ssh_key(
 fn generate_ed25519_key(
     comment: &str,
     passphrase: Option<&str>,
-) -> Result<(zeroize::Zeroizing<Vec<u8>>, String), AppError> {
+) -> Result<(zeroize::Zeroizing<String>, String), AppError> {
     let password = passphrase.unwrap_or_default().as_bytes();
     if password.len() > 1023
         || password
@@ -449,35 +451,28 @@ fn generate_ed25519_key(
         ));
     }
 
-    let mut scratch = tempfile::Builder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        scratch.permissions(fs::Permissions::from_mode(0o700));
-    }
-    let directory = scratch.prefix("basilico-ssh-").tempdir()?;
-    let key = directory.path().join("key");
-    let mut command = crate::commands::new_command("ssh-keygen");
-    command
-        .args(["-q", "-t", "ed25519", "-C", comment, "-f"])
-        .arg(&key);
-    let mut input = Vec::with_capacity((password.len() + 1) * 2);
-    for _ in 0..2 {
-        input.extend_from_slice(password);
-        input.push(b'\n');
-    }
-    let output = crate::commands::command_output_with_input(
-        command,
-        input,
-        std::time::Duration::from_secs(30),
-    )?;
-    if !output.status.success() {
-        return Err(AppError::command("ssh-keygen could not create the key."));
-    }
-    Ok((
-        zeroize::Zeroizing::new(fs::read(key)?),
-        fs::read_to_string(directory.path().join("key.pub"))?,
-    ))
+    use ssh_key::{getrandom, private::Ed25519Keypair, LineEnding, PrivateKey};
+
+    let mut seed = zeroize::Zeroizing::new([0; 32]);
+    getrandom::fill(&mut *seed).map_err(|error| {
+        AppError::settings(format!("Failed to obtain SSH key randomness: {error}"))
+    })?;
+    let key = PrivateKey::new(Ed25519Keypair::from_seed(&seed).into(), comment)
+        .map_err(|error| AppError::settings(format!("Failed to create SSH key: {error}")))?;
+    let public = key
+        .public_key()
+        .to_openssh()
+        .map_err(|error| AppError::settings(format!("Failed to encode SSH public key: {error}")))?;
+    let key = if password.is_empty() {
+        key
+    } else {
+        key.encrypt(&mut getrandom::SysRng, password)
+            .map_err(|error| AppError::settings(format!("Failed to encrypt SSH key: {error}")))?
+    };
+    let private = key.to_openssh(LineEnding::LF).map_err(|error| {
+        AppError::settings(format!("Failed to encode SSH private key: {error}"))
+    })?;
+    Ok((private, format!("{public}\n")))
 }
 
 #[tauri::command]
@@ -513,13 +508,20 @@ mod ssh_key_tests {
 
     #[test]
     fn generates_unencrypted_and_encrypted_openssh_keys() {
-        for password in [None, Some("fixture-test-passphrase")] {
+        for password in [None, Some(""), Some("fixture-test-passphrase")] {
             let (private, public) = generate_ed25519_key("test@example.invalid", password).unwrap();
-            assert!(std::str::from_utf8(&private)
-                .unwrap()
-                .starts_with("-----BEGIN OPENSSH PRIVATE KEY-----"));
-            assert!(public.starts_with("ssh-ed25519 "));
-            assert!(public.trim_end().ends_with("test@example.invalid"));
+            let key = ssh_key::PrivateKey::from_openssh(private.as_bytes()).unwrap();
+            let key = if let Some(password) = password.filter(|value| !value.is_empty()) {
+                assert!(key.is_encrypted());
+                key.decrypt(password).unwrap()
+            } else {
+                assert!(!key.is_encrypted());
+                key
+            };
+            let public_key = ssh_key::PublicKey::from_openssh(public.trim_end()).unwrap();
+            assert_eq!(public_key.algorithm(), ssh_key::Algorithm::Ed25519);
+            assert_eq!(public_key.key_data(), key.public_key().key_data());
+            assert!(public.ends_with(" test@example.invalid\n"));
         }
     }
 }
