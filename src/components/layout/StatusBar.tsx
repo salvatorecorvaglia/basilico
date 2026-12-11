@@ -193,7 +193,7 @@ export function StatusBar() {
               width={16}
               height={16}
             />
-            Basilico v{version || "1.3.2"}
+            Basilico v{version || "1.4.0"}
           </span>
         </div>
       </div>
