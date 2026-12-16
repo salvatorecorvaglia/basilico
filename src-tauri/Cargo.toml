@@ -56,7 +56,7 @@ keyring = "4.2"
 tauri-plugin-wdio-webdriver = { version = "1.5.1", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
 
 [dev-dependencies]
 # Self-dependency so `cargo test`/`cargo clippy --all-targets` turn on
