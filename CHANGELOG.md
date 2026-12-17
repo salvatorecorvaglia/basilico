@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Update frontend and Rust dependencies, including Lucide `1.94.0`, Biome
+  `2.6.11`, Vite `8.4.4`, and the Tauri CLI `2.13.1`. Switch `rustls` to the
+  `aws-lc-rs` crypto provider and update `windows-sys` to `0.101.0`.
+- Require successful CI for the tagged commit before building release
+  artifacts, allow manual CI runs, and build installers without updater
+  artifacts when no signing key is configured instead of failing the release.
+
 ## [1.4.0] - 2026-12-11
 
 ### Changed
