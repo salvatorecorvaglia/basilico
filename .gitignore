@@ -25,6 +25,9 @@ src-tauri/icons/ios/
 # Testing & Cache
 coverage/
 test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
 lcov.info
 .vitest/
 .biome_cache/
@@ -36,6 +39,10 @@ npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
 lerna-debug.log*
+
+# Local runtime & deployment state
+/state/
+.update-state/
 
 # Environment files
 .env
@@ -83,6 +90,8 @@ claude-settings.json
 .antigravitycli/
 .copilot/
 .codex/
+.agents/
+.opencode/
 .cagent/
 .cursor/
 .windsurf/
