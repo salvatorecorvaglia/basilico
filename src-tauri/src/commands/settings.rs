@@ -315,7 +315,7 @@ async fn fetch_github_ci_status(owner: &str, repo: &str, branch: &str) -> Option
         return None;
     }
     if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     }
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())

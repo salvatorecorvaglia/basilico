@@ -3,12 +3,7 @@ import { check, type Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 
 export type UpdaterStatus =
-  | "idle"
-  | "checking"
-  | "available"
-  | "downloading"
-  | "ready"
-  | "error";
+  "idle" | "checking" | "available" | "downloading" | "ready" | "error";
 
 interface UpdaterState {
   status: UpdaterStatus;
