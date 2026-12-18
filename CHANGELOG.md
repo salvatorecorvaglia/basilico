@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Require successful CI for the tagged commit before building release
   artifacts, allow manual CI runs, and build installers without updater
   artifacts when no signing key is configured instead of failing the release.
+- Update the frontend Tauri dialog plugin package to `2.9.0`, relax the Tauri
+  CLI and dialog plugin version ranges to allow minor updates, and refresh the
+  frontend lockfile.
+- Replace the native Linux and macOS webview smoke tests, Tauri WebDriver
+  plugin, and `tauri-driver` setup with Playwright `1.66.0` browser tests for
+  Chromium and WebKit that simulate the Tauri IPC boundary. Run the browser
+  suite in CI and upload failure traces.
+- Expand `.gitignore` to exclude Playwright reports and caches, local runtime
+  and deployment state, and agent tooling directories.
 
 ## [1.4.0] - 2026-12-11
 
