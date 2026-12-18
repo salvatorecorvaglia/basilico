@@ -10,23 +10,14 @@ pub mod test_utils;
 
 use state::AppState;
 
-#[cfg(all(debug_assertions, not(feature = "desktop-tests")))]
+#[cfg(debug_assertions)]
 use tauri::Manager;
-
-#[cfg(all(feature = "desktop-tests", not(debug_assertions)))]
-compile_error!(
-    "desktop-tests exposes native automation and must never be compiled into release builds"
-);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     env_logger::init();
 
-    let builder = tauri::Builder::default();
-    #[cfg(all(target_os = "macos", feature = "desktop-tests"))]
-    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
-
-    builder
+    tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -160,7 +151,7 @@ pub fn run() {
             log::info!("Basilico starting...");
 
             // Set up window
-            #[cfg(all(debug_assertions, not(feature = "desktop-tests")))]
+            #[cfg(debug_assertions)]
             {
                 let window = _app.get_webview_window("main").unwrap();
                 window.open_devtools();

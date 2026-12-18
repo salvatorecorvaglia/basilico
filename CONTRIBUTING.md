@@ -86,7 +86,9 @@ We use **Biome** to format and lint our TypeScript, React, and CSS code. Ensure 
 Always verify that your changes do not break existing functionality:
 
 See the [CI workflow](.github/workflows/ci.yml) for coverage gates and the
-[native smoke test](tests/desktop/smoke.mjs) for desktop acceptance checks.
+[Playwright tests](tests/browser/ui.spec.ts) for Chromium and WebKit checks.
+Run `pnpm exec playwright install chromium webkit` once, then `pnpm test:browser`.
+The browser tests simulate Tauri IPC. Run the Rust tests separately for native Git operations.
 
 - **Run Frontend Tests**:
   ```bash

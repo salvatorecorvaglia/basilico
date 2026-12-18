@@ -1,4 +1,4 @@
-import { defineConfig, mergeConfig } from "vitest/config";
+import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
 import viteConfig from "./vite.config.ts";
 
 export default defineConfig(async (env) => {
@@ -8,6 +8,7 @@ export default defineConfig(async (env) => {
   return mergeConfig(baseConfig, {
     test: {
       globals: true,
+      exclude: [...configDefaults.exclude, "tests/browser/**"],
       environment: "jsdom",
       setupFiles: "./vitest.setup.ts",
       // Deliberately not `passWithNoTests`: a broken include glob or a renamed

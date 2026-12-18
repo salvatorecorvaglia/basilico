@@ -17,7 +17,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "test:desktop": "node tests/desktop/smoke.mjs"
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@fontsource/geist-sans": "^5.3.1",
@@ -43,6 +43,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.1",
     "@testing-library/jest-dom": "^8.0.0",

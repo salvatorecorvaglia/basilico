@@ -15,5 +15,6 @@ dbus-run-session -- bash -c 'printf "\n" | gnome-keyring-daemon --unlock --compo
 cargo test --locked --release --manifest-path tests/desktop/glib-check/Cargo.toml > /results/glib-optimized.log 2>&1
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings > /results/clippy.log 2>&1
 pnpm tauri build --debug --no-bundle --config tests/desktop/tauri.linux.conf.json > /results/build.log 2>&1
-BASILICO_SMOKE_OUTPUT=/results/screenshots WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 dbus-run-session -- xvfb-run -a pnpm test:desktop /linux-target/debug/basilico > /results/desktop.log 2>&1
-printf 'Linux frontend, Rust, native build and webview validation passed.\n'
+pnpm exec playwright install --with-deps chromium webkit > /results/browsers.log 2>&1
+pnpm test:browser --output=/results/browser > /results/browser.log 2>&1
+printf 'Linux frontend, Rust, native build and browser validation passed.\n'
