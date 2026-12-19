@@ -62,7 +62,7 @@ minimumReleaseAgeExclude:
   - '@radix-ui/react-context-menu@2.5.0'
 
 catalog:
-  '@tauri-apps/api': '~2.12.5'
+  '@tauri-apps/api': '~2.13.0'
 
 overrides:
   '@tauri-apps/api': 'catalog:'
