@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="520" viewBox="0 0 460 520" fill="none">
+<title>Git branch illustration</title>
+<defs>
+<radialGradient id="halo"><stop stop-color="#6df8aa" stop-opacity=".38"/><stop offset="1" stop-color="#32da80" stop-opacity="0"/></radialGradient>
+<g id="node"><circle r="26" fill="url(#halo)"/><circle r="7" stroke="#81e6ab" stroke-width="2" fill="#103527"/><circle r="3" fill="#9dffcc"/></g>
+</defs>
+<g stroke="#62dfa0" stroke-width="1.6">
+<path opacity=".24" d="M0 78H92Q114 78 132 96L290 254Q306 270 306 296V520M0 396H120Q142 396 158 412L266 520"/>
+<path opacity=".62" d="M0 164H110Q130 164 148 182L279 313Q297 331 323 331H350Q376 331 395 350L429 384Q450 405 450 435V520"/>
+<path opacity=".48" d="M0 271H85Q109 271 127 289L285 447V520M127 289Q109 271 109 245V164"/>
+<path opacity=".22" d="M0 316H90Q109 316 126 333L313 520M0 119H48Q66 119 82 135L109 164"/>
+</g>
+<use href="#node" x="109" y="164"/><use href="#node" x="222" y="256"/><use href="#node" x="53" y="271"/><use href="#node" x="350" y="331"/><use href="#node" x="193" y="355"/>
+</svg>
