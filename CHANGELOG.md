@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a GitHub Pages site with a screenshot gallery covering the dashboard,
+  staging area, and commit history.
+
 ### Changed
 
 - Update frontend and Rust dependencies, including Lucide `1.94.0`, Biome
