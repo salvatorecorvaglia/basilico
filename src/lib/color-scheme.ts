@@ -35,10 +35,6 @@ export function readStoredPreference(): ColorSchemePreference {
   return stored === "light" || stored === "dark" ? stored : "system";
 }
 
-export function resolveIsDark(preference: ColorSchemePreference): boolean {
-  return preference === "system" ? prefersDark() : preference === "dark";
-}
-
 /**
  * The attribute `theme.css` reads to tell an explicit choice from "system".
  * Exported so tests and any future consumer use the same string.

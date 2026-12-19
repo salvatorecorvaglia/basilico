@@ -104,11 +104,6 @@ export function stringToColor(str: string): string {
   return `hsl(${hue}, 60%, 50%)`;
 }
 
-/** Get the lane color CSS variable */
-export function getLaneColor(lane: number): string {
-  return `var(--lane-${lane % 10})`;
-}
-
 /** Truncate a string with ellipsis */
 export function truncate(str: string, maxLen: number): string {
   if (str.length <= maxLen) return str;
@@ -118,12 +113,6 @@ export function truncate(str: string, maxLen: number): string {
 /** Short OID (first 7 chars) */
 export function shortOid(oid: string): string {
   return oid.slice(0, 7);
-}
-
-/** Get file extension from path */
-export function getFileExtension(path: string): string {
-  const parts = path.split(".");
-  return parts.length > 1 ? parts[parts.length - 1] : "";
 }
 
 /** Get file name from path */
