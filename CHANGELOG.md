@@ -9,20 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Suggest downloads on the website based on the visitor’s operating system
+  and CPU architecture.
 - Add a GitHub Pages site with a screenshot gallery covering the dashboard,
   staging area, and commit history.
 
 ### Changed
 
+- Require Node.js `24.15.0` or later.
+- Update TypeScript to `7.1.2`.
+- Deploy the GitHub Pages site from `site/` with GitHub Actions.
 - Update frontend and Rust dependencies, including Lucide `1.94.0`, Biome
   `2.6.11`, Vite `8.4.4`, and the Tauri CLI `2.13.1`. Switch `rustls` to the
   `aws-lc-rs` crypto provider and update `windows-sys` to `0.101.0`.
 - Require successful CI for the tagged commit before building release
   artifacts, allow manual CI runs, and build installers without updater
   artifacts when no signing key is configured instead of failing the release.
-- Update the frontend Tauri dialog plugin package to `2.9.0`, relax the Tauri
-  CLI and dialog plugin version ranges to allow minor updates, and refresh the
-  frontend lockfile.
+- Update Tauri to `2.13.1` and the Rust and frontend dialog plugins to `2.9.0`.
+  Remove the custom Windows test manifest.
 - Replace the native Linux and macOS webview smoke tests, Tauri WebDriver
   plugin, and `tauri-driver` setup with Playwright `1.66.0` browser tests for
   Chromium and WebKit that simulate the Tauri IPC boundary. Run the browser
