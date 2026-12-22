@@ -462,8 +462,7 @@ fn delete_branch_at_tip(
             ));
         }
         for worktree in repo.worktrees()?.iter() {
-            let name =
-                worktree?.ok_or_else(|| AppError::invalid_state("Worktree name is not UTF-8."))?;
+            let name = worktree?;
             let worktree = repo.find_worktree(name)?;
             if worktree.validate().is_ok() {
                 let linked = Repository::open_from_worktree(&worktree)?;

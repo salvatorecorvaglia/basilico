@@ -333,7 +333,7 @@ fn commit_touches_path(
     };
 
     let mut opts = git2::DiffOptions::new();
-    opts.pathspec(target_path);
+    opts.pathspec(target_path)?;
 
     let diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))?;
     Ok(diff.deltas().len() > 0)
@@ -362,7 +362,7 @@ fn build_ref_map(
         if hide_remotes && branch_type == git2::BranchType::Remote {
             continue;
         }
-        let name = branch.name()?.unwrap_or("").to_string();
+        let name = branch.name()?.to_string();
         if let Some(oid) = branch.get().target() {
             let kind = match branch_type {
                 git2::BranchType::Local => RefKind::LocalBranch,

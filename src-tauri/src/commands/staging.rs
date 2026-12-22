@@ -251,7 +251,7 @@ pub async fn discard_changes(path: String, files: Vec<String>) -> Result<(), App
             let mut opts = CheckoutBuilder::new();
             opts.force().disable_pathspec_match(true);
             for file in &tracked_files {
-                opts.path(Path::new(file));
+                opts.path(Path::new(file))?;
             }
             repo.checkout_index(None, Some(&mut opts))?;
         }

@@ -3968,10 +3968,7 @@ async fn test_push_publishes_a_branch_and_sets_its_upstream() {
     let upstream = local
         .upstream()
         .expect("upstream must be set after publishing");
-    assert_eq!(
-        upstream.name().unwrap().unwrap(),
-        format!("origin/{}", branch)
-    );
+    assert_eq!(upstream.name().unwrap(), format!("origin/{}", branch));
 
     std::fs::remove_dir_all(&remote_path).ok();
 }

@@ -118,7 +118,7 @@ pub fn get_file_diff(path: &str, file_path: &str, is_staged: bool) -> Result<Fil
     let repo = Repository::open(path)?;
     let mut opts = DiffOptions::new();
     opts.max_size(crate::git::content_limits::MAX_TEXT_BYTES as i64);
-    opts.pathspec(file_path).disable_pathspec_match(true);
+    opts.pathspec(file_path)?.disable_pathspec_match(true);
 
     let diff = if is_staged {
         if let Ok(head_ref) = repo.head() {

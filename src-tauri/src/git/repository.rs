@@ -291,7 +291,7 @@ fn upstream_ahead_behind(
 ) -> Result<(Option<String>, usize, usize), AppError> {
     match branch.upstream() {
         Ok(upstream_branch) => {
-            let upstream_name = upstream_branch.name()?.unwrap_or("").to_string();
+            let upstream_name = upstream_branch.name()?.to_string();
             let local_oid = branch.get().target();
             let remote_oid = upstream_branch.get().target();
             let (a, b) = match (local_oid, remote_oid) {
@@ -328,7 +328,7 @@ pub fn list_branches(path: &str) -> Result<Vec<BranchInfo>, AppError> {
 
     for branch_result in repo.branches(None)? {
         let (branch, branch_type) = branch_result?;
-        let name = branch.name()?.unwrap_or("").to_string();
+        let name = branch.name()?.to_string();
         let is_head = branch.is_head();
         let is_remote = branch_type == git2::BranchType::Remote;
 
@@ -377,7 +377,7 @@ pub fn list_remotes(path: &str) -> Result<Vec<RemoteInfo>, AppError> {
     let remote_names = repo.remotes()?;
     let mut remotes = Vec::new();
 
-    for name in remote_names.iter().flatten().flatten() {
+    for name in remote_names.iter().flatten() {
         let remote = repo.find_remote(name)?;
         remotes.push(RemoteInfo {
             name: name.to_string(),
