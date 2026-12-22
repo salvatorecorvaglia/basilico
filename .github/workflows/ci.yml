@@ -197,8 +197,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos-15, windows-latest]
-    runs-on: ${{ matrix.platform }}
+        include:
+          - platform: macos-15
+            runner: macos-15-intel
+          - platform: windows-latest
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -238,10 +242,12 @@ jobs:
       matrix:
         include:
           - platform: 'macos-15'
+            runner: 'macos-15-intel'
             target: 'aarch64-apple-darwin'
             args: '--target aarch64-apple-darwin'
             updater-platform: darwin-aarch64
           - platform: 'macos-15'
+            runner: 'macos-15-intel'
             target: 'x86_64-apple-darwin'
             args: '--target x86_64-apple-darwin'
             updater-platform: darwin-x86_64
@@ -258,7 +264,7 @@ jobs:
             args: ''
             updater-platform: windows-x86_64
 
-    runs-on: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner || matrix.platform }}
     timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 60 || 40 }}
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
