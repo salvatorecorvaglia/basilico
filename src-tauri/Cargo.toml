@@ -33,7 +33,7 @@ zeroize = "1"
 ssh-key = { version = "0.7.0", default-features = false, features = ["std", "ed25519", "encryption", "getrandom"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "query"] }
 rustls = { version = "0.23.47", default-features = false, features = ["aws_lc_rs"] }
-git2 = { version = "0.21.0", features = ["ssh", "https", "vendored-openssl"] }
+git2 = { version = "0.22.0", features = ["ssh", "https", "vendored-openssl"] }
 notify = "9.0.0"
 notify-debouncer-mini = "0.8.0"
 # `rt` for `spawn_blocking`, `macros` for `join!` — Tauri owns the runtime.
