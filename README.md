@@ -23,7 +23,7 @@
 
 **Basilico** is designed to provide a premium, visually stunning desktop experience for managing Git repositories. By pairing a high-performance Rust backend powered by `libgit2` bindings with a modern, highly responsive React frontend, Basilico offers lightning-fast operations, rich repository visualizations, and robust safety guarantees.
 
-![Basilico dashboard](images/dashboard.png)
+![Basilico dashboard](images/overview.png)
 
 ---
 

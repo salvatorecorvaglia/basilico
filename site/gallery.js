@@ -6,7 +6,7 @@ const buttons = document.querySelectorAll(".switch button");
 const descriptions = {
   history: preview.alt,
   staging: "Staging panel with individual lines added and removed in a diff",
-  dashboard:
+  overview:
     "Dashboard with pinned repositories and options to clone or create a repository",
 };
 
