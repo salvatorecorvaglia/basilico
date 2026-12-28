@@ -13,7 +13,7 @@ const descriptions = {
 for (const button of buttons) {
   button.onclick = () => {
     const view = button.dataset.view;
-    preview.src = frame.href = `${view}.png`;
+    preview.src = frame.href = `../images/${view}.png`;
     preview.alt = descriptions[view];
     frame.setAttribute("aria-label", `Enlarge ${view} screenshot`);
     for (const item of buttons)
