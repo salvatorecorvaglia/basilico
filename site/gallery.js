@@ -1,6 +1,6 @@
 const frame = document.querySelector(".frame");
 const preview = frame.querySelector("img");
-const dialog = document.querySelector("dialog");
+const dialog = document.querySelector("dialog.lightbox");
 const enlarged = dialog.querySelector("img");
 const buttons = document.querySelectorAll(".switch button");
 const descriptions = {
@@ -10,21 +10,27 @@ const descriptions = {
     "Dashboard with pinned repositories and options to clone or create a repository",
 };
 
+for (const view of Object.keys(descriptions)) {
+  const image = new Image();
+  image.src = `../images/${view}.png`;
+}
 for (const button of buttons) {
-  button.onclick = () => {
+  button.addEventListener("click", () => {
     const view = button.dataset.view;
-    preview.src = frame.href = `../images/${view}.png`;
+    const path = `../images/${view}.png`;
+    preview.src = path;
+    frame.href = path;
     preview.alt = descriptions[view];
     frame.setAttribute("aria-label", `Enlarge ${view} screenshot`);
     for (const item of buttons)
-      item.setAttribute("aria-pressed", item === button);
-  };
+      item.setAttribute("aria-pressed", String(item === button));
+  });
 }
-frame.onclick = (event) => {
+frame.addEventListener("click", (event) => {
   event.preventDefault();
   enlarged.src = preview.src;
   enlarged.alt = preview.alt;
   dialog.showModal();
   enlarged.parentElement.scrollLeft = 0;
-};
-dialog.onclick = () => dialog.close();
+});
+dialog.addEventListener("click", () => dialog.close());
