@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Use Node.js 26 in the desktop test container.
+- Remove unused IPC bindings for commit messages, worktree locking, and patch
+  creation.
+- Update pnpm to `12.31.0` and Biome to `2.6.12`.
+
+### Security
+
+- Update `zbus` to `5.19.1` to address `RUSTSEC-2026-0724`.
+
 ## [1.4.1] - 2026-12-23
 
 ### Added
