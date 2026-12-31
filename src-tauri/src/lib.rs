@@ -83,7 +83,6 @@ pub fn run() {
             commands::commit::revert_abort,
             commands::commit::reset_to_commit,
             commands::commit::get_commit_tree,
-            commands::commit::get_commit_message,
             // Merge commands
             commands::merge::merge_branch,
             commands::merge::abort_merge,
@@ -110,14 +109,9 @@ pub fn run() {
             commands::worktree::add_worktree,
             commands::worktree::remove_worktree,
             commands::worktree::prune_worktrees,
-            commands::worktree::lock_worktree,
-            commands::worktree::unlock_worktree,
             // Reflog commands
             commands::reflog::get_reflog,
             commands::reflog::restore_reflog_entry,
-            // Patch commands
-            commands::patch::create_commit_patch,
-            commands::patch::create_range_patch,
             // Submodule commands
             commands::submodule::list_submodules,
             commands::submodule::init_submodules,

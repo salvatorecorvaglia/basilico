@@ -116,22 +116,3 @@ export const findDanglingCommits = (path: string, options?: InvokeOptions) =>
     { path },
     options,
   );
-
-export const lockWorktree = (
-  repoPath: string,
-  worktreeName: string,
-  reason?: string | null,
-  options?: InvokeOptions,
-) =>
-  invokeCommand<void>(
-    "lock_worktree",
-    { repoPath, worktreeName, reason },
-    options,
-  );
-
-export const unlockWorktree = (
-  repoPath: string,
-  worktreeName: string,
-  options?: InvokeOptions,
-) =>
-  invokeCommand<void>("unlock_worktree", { repoPath, worktreeName }, options);

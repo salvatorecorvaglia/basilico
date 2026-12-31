@@ -149,13 +149,6 @@ export const getCommitTree = (
     options,
   );
 
-/** A commit's full message — the graph only carries subject lines. */
-export const getCommitMessage = (
-  path: string,
-  oid: string,
-  options?: InvokeOptions,
-) => invokeCommand<string>("get_commit_message", { path, oid }, options);
-
 export const getCompareDiff = (
   path: string,
   base: string,
@@ -205,28 +198,5 @@ export const restoreReflogEntry = (
   invokeCommand<void>(
     "restore_reflog_entry",
     { repoPath, oid, mode, expectedHeadOid },
-    options,
-  );
-
-export const createCommitPatch = (
-  repoPath: string,
-  commitOid: string,
-  options?: InvokeOptions,
-) =>
-  invokeCommand<string>(
-    "create_commit_patch",
-    { repoPath, commitOid },
-    options,
-  );
-
-export const createRangePatch = (
-  repoPath: string,
-  fromOid: string,
-  toOid: string,
-  options?: InvokeOptions,
-) =>
-  invokeCommand<string>(
-    "create_range_patch",
-    { repoPath, fromOid, toOid },
     options,
   );
